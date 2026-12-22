@@ -1,0 +1,40 @@
+{
+  "services": {
+    "minio": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "chainguard/minio:latest",
+      "ports": [
+        "127.0.0.1:{{port}}:9000",
+        "127.0.0.1::9001"
+      ],
+      "volumes": [
+        "minio:/data"
+      ],
+      "environment": {
+        "MINIO_ROOT_USER": "portkit",
+        "MINIO_ROOT_PASSWORD": "PortKitLocal42"
+      },
+      "command": [
+        "server",
+        "/data",
+        "--console-address",
+        ":9001"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "minio",
+          "--version"
+        ],
+        "interval": "6s",
+        "timeout": "10s",
+        "retries": 25
+      }
+    }
+  },
+  "volumes": {
+    "minio": {}
+  }
+}

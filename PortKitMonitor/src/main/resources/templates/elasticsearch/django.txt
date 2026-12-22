@@ -1,0 +1,3 @@
+# pip install 'elasticsearch>=8,<9'
+from elasticsearch import Elasticsearch
+ELASTICSEARCH = Elasticsearch('http://127.0.0.1:{{port}}')

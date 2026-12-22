@@ -1,0 +1,56 @@
+{
+  "services": {
+    "mysql": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "mysql:8.4",
+      "ports": [
+        "127.0.0.1:{{port}}:3306"
+      ],
+      "volumes": [
+        "mysql:/var/lib/mysql"
+      ],
+      "environment": {
+        "MYSQL_DATABASE": "app",
+        "MYSQL_USER": "app",
+        "MYSQL_PASSWORD": "LocalDev42",
+        "MYSQL_ROOT_PASSWORD": "PortKitRoot42!"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "mysqladmin",
+          "ping",
+          "-h",
+          "127.0.0.1",
+          "--silent"
+        ],
+        "interval": "6s",
+        "timeout": "10s",
+        "retries": 25
+      }
+    },
+    "mysql-ui": {
+      "image": "phpmyadmin:5-apache",
+      "labels": {
+        "io.portkit.console": "mysql"
+      },
+      "depends_on": {
+        "mysql": {
+          "condition": "service_healthy"
+        }
+      },
+      "ports": [
+        "127.0.0.1::80"
+      ],
+      "environment": {
+        "PMA_HOST": "mysql",
+        "PMA_PORT": "3306"
+      }
+    }
+  },
+  "volumes": {
+    "mysql": {}
+  }
+}

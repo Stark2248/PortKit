@@ -1,0 +1,38 @@
+{
+  "services": {
+    "grafana": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "grafana/grafana:12.4.2",
+      "ports": [
+        "127.0.0.1:{{port}}:3000"
+      ],
+      "volumes": [
+        "grafana:/var/lib/grafana"
+      ],
+      "environment": {
+        "GF_SECURITY_ADMIN_USER": "admin",
+        "GF_SECURITY_ADMIN_PASSWORD": "LocalDev42",
+        "GF_ANALYTICS_REPORTING_ENABLED": "false",
+        "GF_ANALYTICS_CHECK_FOR_UPDATES": "false"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:3000/api/health"
+        ],
+        "interval": "6s",
+        "timeout": "10s",
+        "retries": 25
+      }
+    }
+  },
+  "volumes": {
+    "grafana": {}
+  }
+}

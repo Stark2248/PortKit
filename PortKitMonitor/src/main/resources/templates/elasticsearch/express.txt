@@ -1,0 +1,3 @@
+// npm install @elastic/elasticsearch@8
+import { Client as ElasticClient } from '@elastic/elasticsearch'
+export const elastic = new ElasticClient({node: 'http://127.0.0.1:{{port}}'})

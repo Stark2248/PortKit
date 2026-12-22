@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+case "$(uname -s)" in
+  Darwin)
+    root="$HOME/Library/Application Support/PortKit"
+    java=runtime/Contents/Home/bin/java
+    ;;
+  Linux)
+    root="$HOME/.local/share/PortKit"
+    java=runtime/bin/java
+    ;;
+  *) exit 1 ;;
+esac
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.docker/bin:/Applications/Docker.app/Contents/Resources/bin"
+export PATH
+app="$root/App"
+if [ -z "$HOME" ] || [ "$HOME" = / ] || [ -L "$root" ] || [ -L "$app" ] ||
+   [ ! -f "$app/.portkit-release" ] || [ ! -f "$app/portkit.jar" ]; then
+  echo "Could not verify the installed PortKit folder." >&2
+  exit 1
+fi
+cd "$root"
+if ! "$app/$java" -jar "$app/target/monitor-1.0.jar" --uninstall; then
+  echo "PortKit remains installed." >&2
+  exit 1
+fi
+for name in portkit portkit-monitor portkit-uninstall; do
+  link="$HOME/.local/bin/$name"
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$app/bin/$name" ]; then
+    rm "$link"
+  fi
+done
+if [ "$(uname -s)" = Darwin ]; then
+  shortcut="$HOME/Applications/PortKit Monitor.app"
+  removal="$HOME/Applications/Uninstall PortKit.command"
+  if cmp -s "$removal" "$app/bin/portkit-uninstall"; then rm "$removal"; fi
+  if [ ! -L "$shortcut" ] && cmp -s "$shortcut/Contents/MacOS/PortKit" "$app/bin/portkit-monitor"; then
+    rm -rf "$shortcut"
+  fi
+else
+  desktop="$HOME/.local/share/applications"
+  if grep -qx 'X-PortKit-Uninstall=true' "$desktop/portkit-uninstall.desktop" 2>/dev/null; then
+    rm "$desktop/portkit-uninstall.desktop"
+  fi
+  if grep -Fqx 'Exec=/bin/sh -c "cd ~ && exec ./.local/bin/portkit-monitor"' "$desktop/portkit-monitor.desktop" 2>/dev/null; then
+    rm "$desktop/portkit-monitor.desktop"
+  fi
+fi
+# Only the dedicated application tree is replaceable. Data and upgrade backups are siblings.
+rm -rf "$app"
+echo "PortKit uninstalled. Project files and any upgrade backups remain in $root."

@@ -1,0 +1,8 @@
+// npm install oracledb
+import oracledb from 'oracledb'
+
+export const pool = await oracledb.createPool({
+  user: 'PORTKIT',
+  password: 'LocalDev42',
+  connectString: '127.0.0.1:{{port}}/FREEPDB1'
+})

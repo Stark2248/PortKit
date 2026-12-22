@@ -1,0 +1,7 @@
+# Spring Boot 3.x | Activate the portkit profile.
+# <dependency><groupId>com.microsoft.sqlserver</groupId><artifactId>mssql-jdbc</artifactId></dependency>
+
+spring.datasource.url=jdbc:sqlserver://127.0.0.1:{{port}};databaseName=master;encrypt=true;trustServerCertificate=true
+spring.datasource.username=sa
+spring.datasource.password=PortKitLocal42!
+spring.datasource.driver-class-name=com.microsoft.sqlserver.jdbc.SQLServerDriver

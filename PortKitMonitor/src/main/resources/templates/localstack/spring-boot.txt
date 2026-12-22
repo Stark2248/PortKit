@@ -1,0 +1,9 @@
+# Spring Boot 3.x | Activate the portkit profile.
+# Import the Spring Cloud AWS BOM matching your Spring Boot version first.
+# <dependency><groupId>io.awspring.cloud</groupId><artifactId>spring-cloud-aws-starter-s3</artifactId></dependency>
+
+spring.cloud.aws.endpoint=http://127.0.0.1:{{port}}
+spring.cloud.aws.credentials.access-key=test
+spring.cloud.aws.credentials.secret-key=test
+spring.cloud.aws.region.static=us-east-1
+spring.cloud.aws.s3.path-style-access-enabled=true

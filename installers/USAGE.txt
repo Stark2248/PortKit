@@ -1,0 +1,31 @@
+PortKit 1.2.2
+=============
+Start Docker with Linux containers and Docker Compose v2. Use a local engine.
+Java 21 and the built dashboard are included. No separate Java, React or Node.js installation is needed.
+Exit any existing PortKit Monitor before installing or updating. Install as your regular desktop user.
+
+Windows: Run the MSI, then choose PortKit Monitor in Start. Open a new terminal for portkit --help.
+macOS: Extract the ZIP and run Install PortKit.command with payload.tar.gz beside it. Open PortKit Monitor in ~/Applications.
+Linux: Extract the archive and run sh PortKit/install.sh. Open PortKit Monitor from your applications menu.
+Linux requires glibc. For headless use run ~/.local/bin/portkit-monitor --no-browser.
+macOS and Linux CLI: ~/.local/bin/portkit --help. Add ~/.local/bin to PATH for the short command.
+
+Open http://127.0.0.1:4781/ locally. Exit Monitor stops the dashboard and clears timers. Docker services stay intact.
+For feature updates, open Updates > Update from file and select a signed .portkit file (up to 64 MiB).
+Alternatively use Check for updates to scan your PortKit Updates folder.
+Review the release, then choose Update > Install and restart.
+The monitor restart clears auto-stop timers. Docker containers and volumes are unchanged.
+Project files and monitor.log are under PortKit/Data in Local AppData (Windows), ~/Library/Application Support (macOS)
+or ~/.local/share (Linux). Existing source builds keep their original project files. No project data is migrated.
+
+Exit Monitor before uninstalling. Use Windows Installed Apps > PortKit > Uninstall, open
+~/Applications/Uninstall PortKit.command on macOS or select Uninstall PortKit in the Linux application menu.
+On macOS and Linux you can also run ~/.local/bin/portkit-uninstall in a terminal.
+Keep is the default. Running and stopped servers and Docker volumes stay as they are.
+Delete needs a running local Docker engine. Review ALL listed projects and type the exact confirmation.
+Deletion is permanent and can disconnect clients. If interrupted, completed deletions cannot be rolled back.
+Unverified detached volumes from older releases, project files, logs, kits, images and upgrade backups remain.
+Silent MSI removals and upgrades preserve Docker resources. Cancel or close the prompt to keep the app.
+
+Includes Eclipse Temurin 21 from https://github.com/adoptium/temurin21-binaries/releases
+See runtime/legal (macOS runtime/Contents/Home/legal) and licenses for notices.

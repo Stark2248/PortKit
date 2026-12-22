@@ -1,0 +1,8 @@
+# Django 5.x | Merge these settings into your local settings module.
+# python -m pip install confluent-kafka
+
+# In application code, use confluent_kafka.Producer(settings.KAFKA_CONFIG).
+KAFKA_CONFIG = {
+    "bootstrap.servers": "127.0.0.1:{{port}}",
+    "security.protocol": "PLAINTEXT",
+}

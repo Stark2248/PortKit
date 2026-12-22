@@ -1,0 +1,44 @@
+.resource-summary { margin: -10px 0 18px; }
+.resource-total, .resource-strip {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  gap: 8px 18px;
+}
+.resource-total { padding: 15px 22px; border-radius: 14px; font-size: 13px; }
+.resource-total b { display: block; font-size: 18px; }
+.resource-total progress { width: 100%; height: 6px; display: block; accent-color: var(--accent); }
+.resource-strip { grid-column: 1/-1; background: #f7f8fd; border: 0; font-size: 12px; padding: 8px 12px; }
+.resource-strip b, .resource-total b { color: #192039; font-weight: 600; }
+.resource-strip strong, .resource-total strong { color: var(--accent); margin-left: auto; }
+.resource-strip:hover, .resource-total:hover { background: #f0efff; }
+.resource-alert { width: 100%; border: 0; background: #f1f5fa; border-radius: 9px; padding: 10px 12px; font-size: 14px; margin: 8px 0; overflow-wrap: anywhere; }
+.resource-summary .resource-alert { display: block; text-align: left; }
+.resource-alert small { display: block; }
+.resource-alert.warning, .resource-strip.warning { color: #864d05; background: #fff2d9; }
+.resource-alert.critical, .resource-strip.critical { background: #ffeded; color: #a51b32; }
+.resource-alert.resolved { color: #097354; background: #e2f7ee; }
+.metrics-dialog { width: min(680px, 95vw); overflow-wrap: anywhere; }
+.metrics-dialog select { padding: 7px; font-size: 14px; }
+.resource-chart { padding: 12px 16px; margin: 12px 0; border-radius: 12px; border: 1px solid var(--border); color: var(--accent); font-size: 14px; }
+.resource-chart.memory { color: #04795e; }
+.resource-chart.disk { color: #2462a4; }
+.resource-chart svg { height: 90px; width: 100%; cursor: crosshair; overflow: visible; stroke: none; }
+.resource-chart p { margin: 20px 0; text-align: center; }
+.thresholds { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 10px; align-items: center; font-size: 14px; }
+.thresholds input { min-width: 0; }
+.thresholds span { color: var(--muted); }
+.alert-delay { margin: 18px 0 12px; }
+.metrics-dialog .footer { flex-wrap: wrap; }
+@media (max-width: 580px) {
+  .resource-total, .resource-strip { padding: 10px; gap: 8px; font-size: 12px; }
+  .resource-strip b { display: block; }
+  .resource-total b { font-size: 14px; }
+  .metrics-dialog .setup-switch button { font-size: 12px; padding: 6px; }
+  .thresholds { font-size: 12px; gap: 6px; }
+  .thresholds input[type=number] { padding-inline: 6px; }
+}

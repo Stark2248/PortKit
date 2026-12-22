@@ -1,0 +1,153 @@
+@media (max-width: 1110px) {
+  .columns {
+    display: none;
+  }
+  article.grid {
+    grid-template-columns: 1fr auto;
+    gap: 15px;
+  }
+  .identity {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .status {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .port {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .port:before {
+    content: '127.0.0.1:';
+  }
+  .auto {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .auto label span {
+    display: inline;
+    font-size: 13px;
+  }
+  .actions {
+    grid-column: 1/-1;
+  }
+  .stats button {
+    padding: 16px;
+    gap: 12px;
+  }
+}
+@media (max-width: 580px) {
+  .actions button {
+    padding: 8px 5px;
+  }
+  .actions {
+    gap: 5px;
+  }
+  .actions button:last-child {
+    min-width: 0;
+  }
+  .actions svg {
+    display: none;
+  }
+}
+@media (max-width: 440px) {
+  .actions {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .actions button { grid-column: span 2; }
+  .actions button:nth-child(-n+2) { grid-column: span 3; }
+}
+@media (max-width: 620px) {
+  nav {
+    min-height: 58px;
+  }
+  .brand {
+    font-size: 19px;
+  }
+  .host {
+    font-size: 12px;
+  }
+  .host svg {
+    display: none;
+  }
+  main {
+    padding: 23px 0;
+  }
+  .heading {
+    margin-bottom: 18px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  button.primary {
+    padding: 10px 12px;
+  }
+  .stats {
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .stats button {
+    padding: 12px 5px;
+    font-size: 12px;
+    text-align: center;
+    justify-content: center;
+  }
+  .stats b {
+    font-size: 25px;
+  }
+  .stats .badge {
+    display: none;
+  }
+  .toolbar,
+  article.grid {
+    padding: 14px;
+  }
+  .toolbar .refresh {
+    padding: 6px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .search input[type='search'] {
+    font-size: 13px;
+  }
+  .identity {
+    font-size: 14px;
+  }
+  .identity .badge {
+    display: none;
+  }
+  .actions button {
+    flex: 1;
+  }
+  .port {
+    font-size: 12px;
+  }
+  .auto label {
+    gap: 5px;
+  }
+  .auto label span {
+    font-size: 12px;
+  }
+  dialog {
+    padding: 18px;
+  }
+  .formrow {
+    gap: 10px;
+  }
+  .formrow label:first-child {
+    flex: 1.18;
+  }
+  .formrow select {
+    padding-inline: 4px;
+  }
+  .snippet code {
+    font-size: 12px;
+  }
+  pre {
+    font-size: 12px;
+  }
+}

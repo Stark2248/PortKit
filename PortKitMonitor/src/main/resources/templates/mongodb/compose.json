@@ -1,0 +1,61 @@
+{
+  "services": {
+    "mongodb": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "mongo:8.0",
+      "ports": [
+        "127.0.0.1:{{port}}:27017"
+      ],
+      "volumes": [
+        "mongodb:/data/db"
+      ],
+      "environment": {
+        "MONGO_INITDB_ROOT_USERNAME": "app",
+        "MONGO_INITDB_ROOT_PASSWORD": "LocalDev42"
+      },
+      "tmpfs": [
+        "/data/configdb"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "mongosh",
+          "--quiet",
+          "--host",
+          "127.0.0.1",
+          "--eval",
+          "quit(db.adminCommand({ping:1}).ok ? 0 : 1)"
+        ],
+        "interval": "6s",
+        "timeout": "10s",
+        "retries": 25
+      }
+    },
+    "mongodb-ui": {
+      "image": "mongo-express:1.0.2",
+      "labels": {
+        "io.portkit.console": "mongodb"
+      },
+      "depends_on": {
+        "mongodb": {
+          "condition": "service_healthy"
+        }
+      },
+      "ports": [
+        "127.0.0.1::8081"
+      ],
+      "environment": {
+        "ME_CONFIG_MONGODB_URL": "mongodb://app:LocalDev42@mongodb:27017/?authSource=admin",
+        "ME_CONFIG_MONGODB_ENABLE_ADMIN": "true",
+        "ME_CONFIG_BASICAUTH": "true",
+        "ME_CONFIG_BASICAUTH_USERNAME": "app",
+        "ME_CONFIG_BASICAUTH_PASSWORD": "LocalDev42"
+      }
+    }
+  },
+  "volumes": {
+    "mongodb": {}
+  }
+}

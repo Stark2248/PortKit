@@ -1,0 +1,7 @@
+# Spring Boot 3.x | Activate the portkit profile.
+# <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-amqp</artifactId></dependency>
+
+spring.rabbitmq.host=127.0.0.1
+spring.rabbitmq.port={{port}}
+spring.rabbitmq.username=app
+spring.rabbitmq.password=LocalDev42

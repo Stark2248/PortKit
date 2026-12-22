@@ -1,0 +1,6 @@
+# Spring Boot 3.x | Activate the portkit profile.
+# Custom properties for your application.
+
+portkit.minio.endpoint=http://127.0.0.1:{{port}}
+portkit.minio.access-key=portkit
+portkit.minio.secret-key=PortKitLocal42

@@ -1,0 +1,2 @@
+KEYCLOAK_ISSUER = 'http://127.0.0.1:{{port}}/realms/master'
+KEYCLOAK_DISCOVERY = KEYCLOAK_ISSUER + '/.well-known/openid-configuration'

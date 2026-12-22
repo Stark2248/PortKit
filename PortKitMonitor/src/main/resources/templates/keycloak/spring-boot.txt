@@ -1,0 +1,4 @@
+# Spring Boot 3.x | Activate the portkit profile.
+# <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-oauth2-resource-server</artifactId></dependency>
+
+spring.security.oauth2.resourceserver.jwt.issuer-uri=http://127.0.0.1:{{port}}/realms/master

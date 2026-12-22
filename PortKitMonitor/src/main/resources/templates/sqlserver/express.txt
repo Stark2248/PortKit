@@ -1,0 +1,3 @@
+// npm install mssql
+import mssql from 'mssql'
+export const connectSqlServer = () => mssql.connect({server:'127.0.0.1',port:{{port}},database:'master',user:'sa',password:'PortKitLocal42!',options:{encrypt:true,trustServerCertificate:true}})

@@ -1,0 +1,36 @@
+{
+  "services": {
+    "localstack": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "localstack/localstack:4.14.0",
+      "ports": [
+        "127.0.0.1:{{port}}:4566"
+      ],
+      "volumes": [
+        "localstack:/var/lib/localstack"
+      ],
+      "environment": {
+        "SERVICES": "s3,sqs,sns,dynamodb",
+        "PERSISTENCE": "1",
+        "SQS_ENDPOINT_STRATEGY": "dynamic",
+        "DISABLE_EVENTS": "1"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-fsS",
+          "http://127.0.0.1:4566/_localstack/health"
+        ],
+        "interval": "6s",
+        "timeout": "10s",
+        "retries": 25
+      }
+    }
+  },
+  "volumes": {
+    "localstack": {}
+  }
+}

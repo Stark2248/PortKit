@@ -1,0 +1,39 @@
+{
+  "services": {
+    "pgvector": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "pgvector/pgvector:pg16",
+      "ports": [
+        "127.0.0.1:{{port}}:5432"
+      ],
+      "volumes": [
+        "pgvector:/var/lib/postgresql/data"
+      ],
+      "environment": {
+        "POSTGRES_USER": "app",
+        "POSTGRES_DB": "app",
+        "POSTGRES_PASSWORD": "localdev"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "app",
+          "-d",
+          "app"
+        ],
+        "interval": "3s",
+        "timeout": "12s",
+        "retries": 10
+      }
+    }
+  },
+  "volumes": {
+    "pgvector": {}
+  }
+}

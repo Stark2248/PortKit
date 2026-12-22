@@ -1,0 +1,16 @@
+{
+  "name": "portkit-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.jsx --bundle --minify --outfile=../src/main/resources/static/app.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "react": "18.2.0",
+    "react-dom": "18.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.19.12"
+  }
+}

@@ -1,0 +1,8 @@
+# Spring Boot 3.x | Run from this directory with --spring.profiles.active=portkit
+# Maven with Boot dependency management: copy missing entries into <dependencies> without the leading #.
+# <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-jdbc</artifactId></dependency>
+# <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId></dependency>
+
+spring.datasource.url=jdbc:postgresql://127.0.0.1:{{port}}/app
+spring.datasource.username=app
+spring.datasource.password=localdev

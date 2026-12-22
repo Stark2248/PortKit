@@ -1,0 +1,34 @@
+{
+  "services": {
+    "sqlserver": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "mcr.microsoft.com/mssql/server:2022-latest",
+      "ports": [
+        "127.0.0.1:{{port}}:1433"
+      ],
+      "volumes": [
+        "sqlserver:/var/opt/mssql"
+      ],
+      "environment": {
+        "MSSQL_PID": "Developer",
+        "MSSQL_SA_PASSWORD": "PortKitLocal42!"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "/bin/bash",
+          "-ec",
+          "SQLCMDPASSWORD=\"$$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -Q \"SELECT 1\" -b"
+        ],
+        "interval": "6s",
+        "timeout": "10s",
+        "retries": 25
+      }
+    }
+  },
+  "volumes": {
+    "sqlserver": {}
+  }
+}

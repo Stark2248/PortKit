@@ -1,0 +1,13 @@
+# Django 5.x | Merge these settings into your local settings module.
+# python -m pip install "psycopg[binary]>=3.1.8"
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": "app",
+        "USER": "app",
+        "PASSWORD": "localdev",
+        "HOST": "127.0.0.1",
+        "PORT": "{{port}}",
+    }
+}

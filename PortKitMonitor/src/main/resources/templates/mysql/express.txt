@@ -1,0 +1,3 @@
+// npm install mysql2
+import mysql from 'mysql2/promise'
+export const pool = mysql.createPool({host: '127.0.0.1', port: {{port}}, user: 'app', password: 'LocalDev42', database: 'app'})

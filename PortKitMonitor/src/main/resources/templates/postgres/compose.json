@@ -1,0 +1,39 @@
+{
+  "services": {
+    "postgres": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "postgres:16-alpine",
+      "ports": [
+        "127.0.0.1:{{port}}:5432"
+      ],
+      "volumes": [
+        "postgres:/var/lib/postgresql/data"
+      ],
+      "environment": {
+        "POSTGRES_USER": "app",
+        "POSTGRES_DB": "app",
+        "POSTGRES_PASSWORD": "localdev"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "app",
+          "-d",
+          "app"
+        ],
+        "interval": "3s",
+        "timeout": "12s",
+        "retries": 10
+      }
+    }
+  },
+  "volumes": {
+    "postgres": {}
+  }
+}

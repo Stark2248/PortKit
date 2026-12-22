@@ -1,0 +1,55 @@
+{
+  "services": {
+    "elasticsearch": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "elasticsearch:8.19.14",
+      "ports": [
+        "127.0.0.1:{{port}}:9200"
+      ],
+      "volumes": [
+        "elasticsearch:/usr/share/elasticsearch/data"
+      ],
+      "environment": {
+        "discovery.type": "single-node",
+        "xpack.security.enabled": "false",
+        "xpack.ml.enabled": "false",
+        "ES_JAVA_OPTS": "-Xms512m -Xmx512m"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-fsS",
+          "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s"
+        ],
+        "interval": "6s",
+        "timeout": "10s",
+        "retries": 25
+      }
+    },
+    "elasticsearch-ui": {
+      "image": "kibana:8.19.14",
+      "labels": {
+        "io.portkit.console": "elasticsearch"
+      },
+      "depends_on": {
+        "elasticsearch": {
+          "condition": "service_healthy"
+        }
+      },
+      "ports": [
+        "127.0.0.1::5601"
+      ],
+      "environment": {
+        "ELASTICSEARCH_HOSTS": "http://elasticsearch:9200",
+        "TELEMETRY_ENABLED": "false",
+        "XPACK_SECURITY_ENABLED": "false"
+      }
+    }
+  },
+  "volumes": {
+    "elasticsearch": {}
+  }
+}

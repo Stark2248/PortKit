@@ -1,0 +1,7 @@
+# Spring Boot 3.x | Activate the portkit profile.
+# <dependency><groupId>com.mysql</groupId><artifactId>mysql-connector-j</artifactId></dependency>
+
+spring.datasource.url=jdbc:mysql://127.0.0.1:{{port}}/app
+spring.datasource.username=app
+spring.datasource.password=LocalDev42
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver

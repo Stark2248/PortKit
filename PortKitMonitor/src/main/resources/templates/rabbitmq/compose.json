@@ -1,0 +1,36 @@
+{
+  "services": {
+    "rabbitmq": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "rabbitmq:4-management",
+      "ports": [
+        "127.0.0.1:{{port}}:5672",
+        "127.0.0.1::15672"
+      ],
+      "volumes": [
+        "rabbitmq:/var/lib/rabbitmq"
+      ],
+      "environment": {
+        "RABBITMQ_DEFAULT_USER": "app",
+        "RABBITMQ_DEFAULT_PASS": "LocalDev42"
+      },
+      "hostname": "rabbitmq",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "rabbitmq-diagnostics",
+          "-q",
+          "check_port_connectivity"
+        ],
+        "interval": "6s",
+        "timeout": "10s",
+        "retries": 25
+      }
+    }
+  },
+  "volumes": {
+    "rabbitmq": {}
+  }
+}

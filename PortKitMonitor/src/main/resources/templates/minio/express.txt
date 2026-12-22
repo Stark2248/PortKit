@@ -1,0 +1,3 @@
+// npm install minio
+import { Client as MinioClient } from 'minio'
+export const minio = new MinioClient({endPoint: '127.0.0.1', port: {{port}}, useSSL: false, accessKey: 'portkit', secretKey: 'PortKitLocal42'})

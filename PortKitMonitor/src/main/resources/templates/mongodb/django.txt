@@ -1,0 +1,3 @@
+# pip install pymongo
+from pymongo import MongoClient
+MONGO = MongoClient('mongodb://app:LocalDev42@127.0.0.1:{{port}}/app?authSource=admin')['app']

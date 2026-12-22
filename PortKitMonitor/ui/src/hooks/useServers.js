@@ -1,0 +1,98 @@
+import { useState, useEffect, useRef, useCallback } from 'react'
+import {
+  getCatalog,
+  runningVersion,
+  listServers,
+  refreshServers,
+  changeServer,
+  dropServer,
+} from '../api/monitor.js'
+
+export function useServers() {
+  const [catalog, setCatalog] = useState()
+  const [version, setVersion] = useState('')
+  const [rows, setRows] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [offline, setOffline] = useState('')
+  const [notice, setNotice] = useState('')
+  const sequence = useRef(0)
+  const catalogCache = useRef(null)
+
+  const load = useCallback(async (force = false) => {
+    const version = ++sequence.current
+    try {
+      const [data, options] = await Promise.all([
+        force ? refreshServers() : listServers(),
+        catalogCache.current || getCatalog(),
+      ])
+      if (version !== sequence.current) return
+      catalogCache.current = options
+      setCatalog(options)
+      setRows(data)
+      setOffline('')
+    } catch (e) {
+      if (version === sequence.current)
+        setOffline(e instanceof TypeError || e instanceof SyntaxError
+          ? 'Cannot reach PortKit Monitor. Start the monitor and refresh.'
+          : e.message)
+    }
+  }, [])
+
+  useEffect(() => {
+    runningVersion().then(setVersion).catch(() => setVersion(''))
+    load()
+    const timer = setInterval(() => load(), 6000)
+    return () => {
+      sequence.current++
+      clearInterval(timer)
+    }
+  }, [load])
+
+  async function perform(row, action, body) {
+    setNotice('')
+    setError('')
+    setBusy(action === 'restart' ? 'restart:' + row.id : row?.id || 'refresh')
+    try {
+      if (!row) return await load(true)
+      const data =
+        action === 'drop' ? await dropServer(row.id, body) : await changeServer(row.id, action)
+      sequence.current++
+      setRows(data)
+      setOffline('')
+      if (action === 'restart') {
+        const updated = data.find((server) => server.id === row.id)
+        if (updated?.state === 'running')
+          setNotice('Restarted ' + row.project + ' on port ' + row.port + '.')
+        else setError('The server did not stay running after restart. Check Logs for details.')
+      }
+      if (action === 'drop')
+        setNotice(
+          'Dropped ' +
+            row.project +
+            ' on port ' +
+            row.port +
+            '. ' +
+            (row.service === 'custom' ? 'Container removed.' : body.deleteData ? 'Data deleted.' : 'Data kept in Docker.'),
+        )
+    } catch (e) {
+      setError(e.message)
+      await load(true)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return {
+    catalog,
+    version,
+    rows,
+    busy,
+    error,
+    offline,
+    notice,
+    dismiss: () => setNotice(''),
+    perform,
+    refresh: () => load(true),
+  }
+}

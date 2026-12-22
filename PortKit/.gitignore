@@ -1,0 +1,6 @@
+.env.portkit
+build/
+application-portkit.yml
+application-portkit.properties
+portkit_settings.py
+portkit-clients.mjs

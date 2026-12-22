@@ -1,0 +1,3 @@
+// npm install mongodb
+import { MongoClient } from 'mongodb'
+export const mongo = new MongoClient('mongodb://app:LocalDev42@127.0.0.1:{{port}}/app?authSource=admin').db('app')

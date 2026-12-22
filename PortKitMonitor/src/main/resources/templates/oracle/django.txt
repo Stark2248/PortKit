@@ -1,0 +1,11 @@
+# Django 5.x | Merge into local settings.
+# python -m pip install oracledb
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.oracle",
+        "NAME": "127.0.0.1:{{port}}/FREEPDB1",
+        "USER": "PORTKIT",
+        "PASSWORD": "LocalDev42",
+    }
+}

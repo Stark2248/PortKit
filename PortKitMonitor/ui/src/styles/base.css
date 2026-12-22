@@ -1,0 +1,191 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  font:
+    15px/1.5 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: #192039;
+  background: #f5f6fb;
+  --muted: #616c84;
+  --border: #dfe3ed;
+  --accent: #5546ca;
+}
+body,
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+svg {
+  height: 18px;
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  flex: none;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button,
+select,
+input:not([type='checkbox']) {
+  border-radius: 9px;
+  background: white;
+  border: 1px solid var(--border);
+  padding: 10px 14px;
+}
+button,
+.line,
+nav,
+.brand,
+.badge,
+.host,
+.identity,
+.actions,
+.footer,
+.search,
+.auto label,
+.brand span,
+.status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+button {
+  justify-content: center;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background 0.15s;
+}
+button:hover {
+  background: #f1f2fb;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+:focus-visible {
+  outline: 3px solid #9489fc;
+  outline-offset: 2px;
+}
+button.primary {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+  box-shadow: 0 2px 4px #4533ac20;
+  padding: 11px 18px;
+}
+button.primary:hover {
+  background: #4637b0;
+}
+header {
+  background: white;
+  border-bottom: 1px solid var(--border);
+}
+.exit {
+  margin-left: 12px;
+  padding: 8px 12px;
+  color: #953447;
+}
+.exit:hover {
+  background: #fff1f3;
+}
+.exited {
+  max-width: 500px;
+  margin: 10vh auto;
+  padding: 32px;
+  display: grid;
+  gap: 18px;
+  text-align: center;
+  justify-items: center;
+}
+.exited > svg {
+  color: var(--accent);
+  height: 34px;
+  width: 34px;
+}
+.exited p {
+  color: var(--muted);
+}
+@media (max-width: 540px) {
+  nav .host {
+    display: none;
+  }
+}
+nav,
+main {
+  width: min(1110px, 92%);
+  margin: auto;
+}
+nav,
+.line {
+  justify-content: space-between;
+}
+nav {
+  min-height: 70px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+}
+.brand {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.8px;
+}
+.brand span {
+  background: var(--accent);
+  border-radius: 10px;
+  padding: 7px;
+  color: white;
+}
+.brand .version {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #f0eeff;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.brand svg,
+.badge svg {
+  width: 22px;
+  height: 22px;
+}
+.host,
+small,
+.note,
+dialog p {
+  color: var(--muted);
+  font-size: 13px;
+}
+main {
+  padding: 38px 0;
+}
+.heading {
+  margin-bottom: 24px;
+}
+h1,
+h2 {
+  letter-spacing: -0.8px;
+  line-height: 1.25;
+}
+h1 {
+  font-size: 32px;
+}
+h2 {
+  font-size: 24px;
+}
+h3 {
+  font-size: 14px;
+  margin: 18px 0 8px;
+}

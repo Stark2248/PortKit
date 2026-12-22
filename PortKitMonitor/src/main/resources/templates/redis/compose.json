@@ -1,0 +1,38 @@
+{
+  "services": {
+    "redis": {
+      "labels": {
+        "io.portkit.managed": "true",
+        "io.portkit.redis-insight": "true"
+      },
+      "image": "portkit-local/redis-insight:7-rw1",
+      "init": true,
+      "stop_grace_period": "20s",
+      "ports": [
+        "127.0.0.1:{{port}}:6379",
+        "127.0.0.1::5540"
+      ],
+      "volumes": [
+        "redis:/var/lib/redis"
+      ],
+      "environment": {
+        "RI_REDIS_HOST": "127.0.0.1",
+        "RI_REDIS_PORT": "6379",
+        "RI_REDIS_ALIAS": "PortKit Redis {{port}}",
+        "RI_APP_PORT": "5540"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "redis-cli ping | grep -q PONG && wget -q -T 3 -O /dev/null http://127.0.0.1:5540/api/health/"
+        ],
+        "interval": "3s",
+        "timeout": "12s",
+        "retries": 40
+      }
+    }
+  },
+  "volumes": {
+    "redis": {}
+  }
+}

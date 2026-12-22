@@ -1,0 +1,7 @@
+target/
+ui/node_modules/
+projects/
+resource-alerts.json
+*.log
+src/main/resources/static/app.js
+src/main/resources/static/app.css

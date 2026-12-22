@@ -1,0 +1,2 @@
+# Install ODBC Driver 18 for SQL Server and pip install mssql-django
+DATABASES = {'default': {'ENGINE': 'mssql', 'NAME': 'master', 'USER': 'sa', 'PASSWORD': 'PortKitLocal42!', 'HOST': '127.0.0.1', 'PORT': '{{port}}', 'OPTIONS': {'driver': 'ODBC Driver 18 for SQL Server', 'extra_params': 'TrustServerCertificate=yes'}}}

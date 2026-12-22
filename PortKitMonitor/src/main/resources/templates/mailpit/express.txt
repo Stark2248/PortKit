@@ -1,0 +1,3 @@
+// npm install nodemailer
+import nodemailer from 'nodemailer'
+export const mailer = nodemailer.createTransport({host:'127.0.0.1', port:{{port}}, secure:false, ignoreTLS:true})

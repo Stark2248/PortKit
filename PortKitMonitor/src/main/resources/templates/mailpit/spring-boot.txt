@@ -1,0 +1,7 @@
+# Spring Boot 3.x | Activate the portkit profile.
+# <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-mail</artifactId></dependency>
+
+spring.mail.host=127.0.0.1
+spring.mail.port={{port}}
+spring.mail.properties.mail.smtp.auth=false
+spring.mail.properties.mail.smtp.starttls.enable=false

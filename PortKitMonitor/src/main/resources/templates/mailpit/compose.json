@@ -1,0 +1,33 @@
+{
+  "services": {
+    "mailpit": {
+      "labels": {
+        "io.portkit.managed": "true"
+      },
+      "image": "axllent/mailpit:v1.29",
+      "ports": [
+        "127.0.0.1:{{port}}:1025",
+        "127.0.0.1::8025"
+      ],
+      "volumes": [
+        "mailpit:/data"
+      ],
+      "environment": {
+        "MP_DATABASE": "/data/mailpit.db"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "/mailpit",
+          "readyz"
+        ],
+        "interval": "6s",
+        "timeout": "10s",
+        "retries": 25
+      }
+    }
+  },
+  "volumes": {
+    "mailpit": {}
+  }
+}

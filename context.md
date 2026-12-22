@@ -1,0 +1,85 @@
+# PortKit project context
+
+PortKit runs development dependencies on a local Docker engine. A developer can start a server, get the connection settings for an application, and manage the container from a browser or Java CLI. The application connects directly to the published Docker port. PortKit does not proxy application traffic.
+
+**Workspace snapshot** — The base installer is **1.2.2**. The newest signed update found in `installers/dist` (local build output) is **1.2.15**, which adds resource graphs, server alerts and a combined memory budget. Check the dashboard header or `portkit --version` from the installed CLI for the active version. The development JAR name `monitor-1.0.jar` comes from Maven.
+
+For build commands, test selection, and release procedures, see [instruction.md](instruction.md). For a longer example with source screenshots, open [PortKit-guide.html](PortKit-guide.html).
+
+## Runtime architecture
+
+```text
+React dashboard ─┐
+                 ├── HTTP 127.0.0.1:4781 ── Spring Boot ── Docker CLI / Compose v2
+Java CLI ────────┘                                              │
+Developer application ── 127.0.0.1:<host port> ────────── service container
+```
+
+The monitor uses Java 21 and Spring Boot 3.5.16. It serves the compiled React 18 dashboard and REST endpoints from the same origin. Node.js and esbuild build the UI. Installed users need a local Docker engine with Linux containers, Docker CLI, and Compose v2. The Windows, macOS, and Linux packages include Java and the UI. Image architecture support varies by service.
+
+## Source map
+
+| Start here | What it owns |
+| --- | --- |
+| [Application.java](PortKitMonitor/src/main/java/local/portkit/Application.java) | Spring startup, launcher, update activation, and uninstall entry points |
+| [rest](PortKitMonitor/src/main/java/local/portkit/rest) and [model](PortKitMonitor/src/main/java/local/portkit/model) | HTTP contracts, request records, and responses |
+| [service](PortKitMonitor/src/main/java/local/portkit/service) | Catalog, templates, provisioning, allocation, inventory, client discovery, updates, and cleanup |
+| [integration](PortKitMonitor/src/main/java/local/portkit/integration) | Docker subprocesses, image pulls, progress parsing, log streaming, and desktop clients |
+| [platform](PortKitMonitor/src/main/java/local/portkit/platform) and [launcher](PortKitMonitor/src/main/java/local/portkit/launcher) | OS detection, process lifecycle, and release switching |
+| [templates](PortKitMonitor/src/main/resources/templates) | Per-service Compose and connection files, plus bundled UI build instructions |
+| [React source](PortKitMonitor/ui/src) | `App.jsx` selects dialogs. Hooks coordinate workflows. API modules call Spring. Components and styles render the dashboard. |
+| [PortKit.java](PortKit/src/PortKit.java) | Java CLI, project file I/O, prompts, and kit export |
+| [installers](installers/README.md) | Runtime bundling, platform installers, signing, update tests, and uninstall behavior |
+
+## Two ways to provision a server
+
+### Built-in service
+
+**New server → PortKit services** loads `GET /api/catalog`. The form requests a preview from `POST /api/kit`. Starting calls `POST /api/servers`. [ProvisioningService](PortKitMonitor/src/main/java/local/portkit/service/ProvisioningService.java) refreshes Docker inventory, resolves the host port, saves a manifest, and sends generated Compose JSON through standard input. The preview port can change before startup. Use the final connection kit.
+
+The 16 managed service IDs come from [ServiceCatalog](PortKitMonitor/src/main/java/local/portkit/service/ServiceCatalog.java).
+
+| Group | IDs |
+| --- | --- |
+| Databases and cache | `postgres`, `pgvector`, `oracle`, `mysql`, `sqlserver`, `mongodb`, `redis` |
+| Messaging and test email | `kafka`, `rabbitmq`, `mailpit` |
+| Search, storage, identity, and AWS emulation | `elasticsearch`, `minio`, `keycloak`, `localstack` |
+| Monitoring | `prometheus`, `grafana` |
+
+Connection kits cover Spring Boot properties and YAML, Django, Express.js, and environment files. Local credentials are development defaults. SQL Server Developer needs explicit license acceptance and a Linux x86-64 Docker engine. Its earlier live startup test was blocked by an interrupted registry download.
+
+Kafka and Redis bundle their respective UIs in the same container. Mongo Express, phpMyAdmin, and Kibana use companion containers grouped under the parent dashboard row. LocalStack lists S3, SQS, SNS, and DynamoDB resources in `us-east-1`. See [the service guide](README.md#additional-services) for ports and console access.
+
+### Custom Docker Hub image
+
+**New server → Search Docker Hub** calls `POST /api/images/search`. Search is also available through `portkit search nginx --official`. Only the dashboard currently offers **Run custom image**. It sends the repository, tag, container TCP port, optional host port, and confirmation to `POST /api/images/start`.
+
+[CustomImage.java](PortKitMonitor/src/main/java/local/portkit/service/CustomImage.java) builds a single-service Compose configuration. For example, `nginx:alpine` can map localhost port 8080 to container port 80. A temporary working directory gives each instance a distinct Compose project identity. Docker metadata supplies the dashboard row after a monitor restart.
+
+Custom images use their default command. PortKit exposes one TCP port and provides a generic environment file. The form has no custom environment variables, mounts, managed persistent volume, or auto-stop. A running container may still be waiting for the application to listen. Inspect **Logs** if a connection fails.
+
+Both paths share the provisioning lock and report download and extraction progress through `GET /api/servers/progress?operation=<uuid>`. Cached tags are reused. Some known images have pinned registry fallbacks. Uncatalogued Docker Hub tags can retry a transient download failure once at the original registry.
+
+## State and lifecycle
+
+| State | Location and behavior |
+| --- | --- |
+| Dashboard projects | Built-in services write `projects/<service>-<port>/portkit.json` under the monitor working directory. A manifest records intent, including after failed startup. |
+| CLI projects | The CLI writes `portkit.json` in the current directory or `--project` directory. A project can group services with one primary SQL database. Its resolved path determines Compose identity. Moving it can select different volumes. |
+| Inventory | [ServerService](PortKitMonitor/src/main/java/local/portkit/service/ServerService.java) checks Docker labels, project identity, container IDs, and loopback bindings. The backend polls every 15 seconds and the open dashboard requests rows every 6 seconds. |
+| Timers and logs | Auto-stop is opt-in for managed services. Open connections or incoming traffic reset the one-hour timer. Monitor restart clears timers. `POST /api/servers/{id}/logs` streams newline-delimited JSON. |
+| Persistent data | Managed services use Docker named volumes. Drop keeps the volume by default. Permanent deletion requires matching the port and verifying the volume. Custom drop loses the writable container layer. Image-created volumes may remain detached. |
+
+Closing the browser leaves the monitor running. **Exit Monitor** stops the backend and CLI access while Docker containers retain their state. Installed data directories are `%LOCALAPPDATA%\PortKit\Data` on Windows, `~/Library/Application Support/PortKit/Data` on macOS, and `~/.local/share/PortKit/Data` on Linux.
+
+## Resource monitoring
+
+[ResourceMonitor](PortKitMonitor/src/main/java/local/portkit/service/ResourceMonitor.java) samples managed containers through [DockerMetrics](PortKitMonitor/src/main/java/local/portkit/integration/DockerMetrics.java). The dashboard reads `GET /api/resources` and `GET /api/resources/{id}/history?minutes=15`. Use `all` for the combined scope. CPU measures percentage points per core, and memory and disk use MiB. Samples are held in memory for up to 24 hours.
+
+`POST /api/resources/{id}/alerts` configures warning and critical levels plus a delay. The global memory budget maps to the critical memory level. [ResourceAlerts](PortKitMonitor/src/main/java/local/portkit/service/ResourceAlerts.java) stores rules, active events and a bounded event history in `resource-alerts.json` in the monitor working directory. Rules are keyed by container ID. The monitor evaluates alerts independently of the browser. See [resource graphs and alerts](README.md#resource-graphs-and-alerts).
+
+## Updates and recovery
+
+**Check for updates** scans a local or mounted folder configurable through `PORTKIT_UPDATE_DIR`. **Update from file** accepts a signed `.portkit` package up to 64 MiB. The installed launcher activates the staged monitor and CLI after a successful startup check. A failed trial attempts to restore the previous release. This rollback covers application binaries only.
+
+Feature updates preserve projects and Docker volumes. Bundled runtime, native launcher, and installer changes require a rebuilt installer. Uninstall defaults to keeping servers and data. See [installer usage](installers/USAGE.txt) for recovery paths and removal options.

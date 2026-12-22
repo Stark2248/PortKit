@@ -1,0 +1,5 @@
+// Express / Node.js | npm install pg
+// In your server entry point: import * as clients from './portkit-clients.mjs'
+import pg from 'pg'
+
+export const pool = new pg.Pool({ connectionString: 'postgresql://app:localdev@127.0.0.1:{{port}}/app' })

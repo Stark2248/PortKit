@@ -1,0 +1,2 @@
+export const keycloakIssuer = 'http://127.0.0.1:{{port}}/realms/master'
+export const keycloakDiscovery = keycloakIssuer + '/.well-known/openid-configuration'

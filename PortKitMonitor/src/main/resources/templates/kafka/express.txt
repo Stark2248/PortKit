@@ -1,0 +1,6 @@
+// Express / Node.js | npm install kafkajs
+// In your server entry point: import * as clients from './portkit-clients.mjs'
+import { Kafka } from 'kafkajs'
+
+export const kafka = new Kafka({ clientId: 'portkit-app', brokers: ['127.0.0.1:{{port}}'] })
+// Create a producer or consumer and await its connect() before use.
