@@ -85,7 +85,7 @@ class SnapshotServiceTest {
         assertThrows(IllegalArgumentException.class,()->service.create(id,"Before.v2"));
         space(1_000_000,900_000);
         assertTrue(assertThrows(IllegalStateException.class,()->service.create(id,"other")).getMessage().contains("MiB"));
-        assertThrows(IllegalStateException.class,()->service.restore(id,"Before.v2",port));
+        assertThrows(IllegalStateException.class,()->service.restore(id,"Before.v2",port,false));
         for(String bad:List.of("a b","../x","-x","x".repeat(41))) assertThrows(IllegalArgumentException.class,()->service.create(id,bad));
         verify(engine,never()).action(any(),any());
         verify(docker,never()).call(eq("volume"),eq("rm"),anyString());
@@ -94,14 +94,14 @@ class SnapshotServiceTest {
     @Test void restoreAndResetKeepTheVolumeAndNeedThePort() {
         image("postgres:16-alpine");
         haveSnapshot("postgres:16-alpine");
-        assertThrows(IllegalArgumentException.class,()->service.restore(id,"Before.v2","1"));
-        assertThrows(IllegalArgumentException.class,()->service.reset(id,null));
-        assertThrows(IllegalArgumentException.class,()->service.restore(id,"missing",port));
+        assertThrows(IllegalArgumentException.class,()->service.restore(id,"Before.v2","1",false));
+        assertThrows(IllegalArgumentException.class,()->service.reset(id,null,false));
+        assertThrows(IllegalArgumentException.class,()->service.restore(id,"missing",port,false));
         verify(engine,never()).action(any(),any());
-        service.restore(id,"Before.v2",port);
+        service.restore(id,"Before.v2",port,false);
         verify(docker).call("run","--rm","--pull","never","--network","none","-v",snapshot+":/from:ro","-v",volume+":/to",
             SnapshotService.COPY_IMAGE,"sh","-c",SnapshotService.RESTORE);
-        service.reset(id,port);
+        service.reset(id,port,false);
         verify(docker).call("run","--rm","--pull","never","--network","none","-v",volume+":/to",
             SnapshotService.COPY_IMAGE,"sh","-c",SnapshotService.RESET);
         // Docker refuses to remove a volume that the stopped container still references.
@@ -112,10 +112,10 @@ class SnapshotServiceTest {
     @Test void restoreRefusesAnotherMajorVersionAndLeavesStoppedServersStopped() {
         haveSnapshot("postgres:16-alpine");
         image("postgres:17-alpine");
-        assertThrows(IllegalStateException.class,()->service.restore(id,"Before.v2",port));
+        assertThrows(IllegalStateException.class,()->service.restore(id,"Before.v2",port,false));
         image("postgres:16-alpine");
         state("exited");
-        service.restore(id,"Before.v2",port);
+        service.restore(id,"Before.v2",port,false);
         verify(engine,never()).action(any(),any());
     }
 
@@ -152,6 +152,49 @@ class SnapshotServiceTest {
         service.delete(data,"mysql-8.0");
         assertFalse(Files.exists(folder));
         assertThrows(IllegalArgumentException.class,()->service.delete("other-volume","other-volume"));
+    }
+
+    private String auto(String stamp) { return "portkit-snap-"+project.substring(8)+"-postgres-auto-"+stamp; }
+
+    @Test void replacingDataKeepsACopyFirst() {
+        image("postgres:16-alpine");
+        service.reset(id,port,true);
+        var order=inOrder(engine,docker);
+        order.verify(engine).action(id,"stop");
+        order.verify(docker).call(eq("run"),eq("--rm"),eq("--pull"),eq("never"),eq("--network"),eq("none"),eq("-v"),eq(volume+":/from:ro"),
+            eq("-v"),startsWith(auto("")),eq(SnapshotService.COPY_IMAGE),eq("sh"),eq("-c"),eq("cp -a /from/. /to/"));
+        order.verify(docker).call("run","--rm","--pull","never","--network","none","-v",volume+":/to",
+            SnapshotService.COPY_IMAGE,"sh","-c",SnapshotService.RESET);
+        order.verify(engine).action(id,"start");
+    }
+
+    @Test void failedCopyOrLowSpaceNeverReplacesData() {
+        image("postgres:16-alpine");
+        haveSnapshot("postgres:16-alpine");
+        // Enough for the snapshot alone, but not for the snapshot and a copy of the current data.
+        space(1_000_000,1_500_000);
+        assertThrows(IllegalStateException.class,()->service.restore(id,"Before.v2",port,true));
+        verify(engine,never()).action(any(),any());
+        space(100,10_000_000);
+        when(docker.call(eq("run"),eq("--rm"),eq("--pull"),eq("never"),eq("--network"),eq("none"),eq("-v"),eq(volume+":/from:ro"),
+            eq("-v"),startsWith(auto("")),any(),any(),any(),any())).thenThrow(new IllegalStateException("disk"));
+        assertThrows(IllegalStateException.class,()->service.reset(id,port,true));
+        verify(docker,never()).call("run","--rm","--pull","never","--network","none","-v",volume+":/to",
+            SnapshotService.COPY_IMAGE,"sh","-c",SnapshotService.RESET);
+        verify(engine).action(id,"start");
+    }
+
+    @Test void onlyOldAutomaticCopiesOfThisServerAreRemoved() {
+        image("postgres:16-alpine");
+        String other="portkit-snap-"+"0".repeat(12)+"-postgres-auto-20200101-000000-000";
+        var names=List.of(auto("20260101-000000-000"),auto("20260102-000000-000"),auto("20260103-000000-000"),
+            auto("20260104-000000-000"),auto("20260105-000000-000"),other);
+        when(docker.call("volume","ls","-q","--filter","label="+SnapshotService.AUTO+"=true")).thenReturn(String.join("\n",names));
+        for(String name:names) when(docker.call("volume","inspect",name)).thenReturn("[{\"Name\":\""+name+"\",\"Labels\":{\"io.portkit.snapshot\":\"true\","
+            +"\"io.portkit.snapshot-auto\":\""+!name.equals(names.get(1))+"\",\"io.portkit.snapshot-service\":\"postgres\"}}]");
+        service.reset(id,port,true);
+        verify(docker).call("volume","rm",names.get(0));
+        verify(docker,times(1)).call(eq("volume"),eq("rm"),anyString());
     }
 
     // The scripts run in Alpine. Running them on plain folders still proves what they keep and remove.

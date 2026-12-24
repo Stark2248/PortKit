@@ -32,7 +32,7 @@ Choose a version for PostgreSQL (16 or 17), MySQL (8.4 or 8.0) and MongoDB (8.0 
 Select **Data** on a server to:
 
 - **Take a snapshot.** PortKit stops the server, copies its volume and starts it again. It checks free space first.
-- **Restore or reset.** This permanently replaces the current data, so you have to type the port. A snapshot can only be restored to the version it came from.
+- **Restore or reset.** This permanently replaces the current data, so you have to type the port. A snapshot can only be restored to the version it came from. PortKit first copies the current data to an automatic snapshot and keeps the last three per server, so you can undo a mistake. Clear the checkbox to skip the copy.
 - **Load a seed file.** Run a `.sql` file in PostgreSQL, pgvector or MySQL, or a `.js` file in MongoDB. An error names the line. Statements before it may already be applied.
 
 **Saved data** above the server list shows snapshots and the volumes of dropped servers with their size. Recreate a server from its volume, or type the name to delete it permanently. Snapshots are ordinary Docker volumes on this computer. They are no substitute for a backup elsewhere.

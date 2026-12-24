@@ -16,6 +16,8 @@ import java.util.regex.Pattern;
 @Service
 public class SnapshotService {
     static final String LABEL="io.portkit.snapshot";
+    static final String AUTO="io.portkit.snapshot-auto";
+    static final int KEEP=3;
     static final String COPY_IMAGE="alpine:3.21";
     static final String PART="[a-z][a-z0-9_.-]{0,39}";
     private static final String STAGE="/to/.portkit-restore";
@@ -77,10 +79,14 @@ public class SnapshotService {
     }
 
     // Measured inside Docker, because its disk is often a virtual machine with its own limit.
-    private void checkSpace(String source) {
-        String[] kib=helper("du -sk /from | cut -f1; df -Pk /from | tail -1 | awk '{print $4}'",source+":/from:ro").strip().split("\\s+");
+    private void checkSpace(String... sources) {
         try {
-            long needed=Long.parseLong(kib[0])*11/10+65536,free=Long.parseLong(kib[1]);
+            long needed=65536,free=Long.MAX_VALUE;
+            for(String source:sources) {
+                String[] kib=helper("du -sk /from | cut -f1; df -Pk /from | tail -1 | awk '{print $4}'",source+":/from:ro").strip().split("\\s+");
+                needed+=Long.parseLong(kib[0])*11/10;
+                free=Math.min(free,Long.parseLong(kib[1]));
+            }
             if(free<needed) throw new IllegalStateException("Docker needs about "+needed/1024+" MiB free for this copy and has "
                 +free/1024+" MiB. Nothing was changed.");
         } catch(NumberFormatException|ArrayIndexOutOfBoundsException e) {
@@ -118,24 +124,55 @@ public class SnapshotService {
         if(exists(target)) throw new IllegalArgumentException("A snapshot named "+name+" already exists. Choose another name.");
         docker.ensureImage(COPY_IMAGE);
         checkSpace(source);
-        whileStopped(row,()->{
-            // No io.portkit.managed label: snapshots are not a server's live data.
-            docker.call("volume","create","--label",LABEL+"=true",
-                "--label","io.portkit.snapshot-service="+ServiceCatalog.volumePart(row),
-                "--label","io.portkit.snapshot-image="+image,
-                "--label","io.portkit.snapshot-port="+row.get("port").asText(),
-                "--label","io.portkit.snapshot-name="+name,target);
-            try { helper("cp -a /from/. /to/",source+":/from:ro",target+":/to"); }
-            catch(RuntimeException e) {
-                try { docker.call("volume","rm",target); }
-                catch(RuntimeException ignored) { /* Saved data still lists the incomplete copy. */ }
-                throw new IllegalStateException("Could not copy the data. The server's own data is unchanged. "+e.getMessage(),e);
-            }
-        });
+        whileStopped(row,()->copy(row,source,target,name,image,false));
         return inventory();
     }
 
-    public synchronized ArrayNode restore(String id,String name,String typedPort) {
+    private void copy(ObjectNode row,String source,String target,String name,String image,boolean automatic) {
+        // No io.portkit.managed label: snapshots are not a server's live data.
+        var args=new ArrayList<>(List.of("volume","create","--label",LABEL+"=true",
+            "--label","io.portkit.snapshot-service="+ServiceCatalog.volumePart(row),
+            "--label","io.portkit.snapshot-image="+image,
+            "--label","io.portkit.snapshot-port="+row.get("port").asText(),
+            "--label","io.portkit.snapshot-name="+name));
+        if(automatic) args.addAll(List.of("--label",AUTO+"=true"));
+        args.add(target);
+        docker.call(args.toArray(String[]::new));
+        try { helper("cp -a /from/. /to/",source+":/from:ro",target+":/to"); }
+        catch(RuntimeException e) {
+            try { docker.call("volume","rm",target); }
+            catch(RuntimeException ignored) { /* Saved data still lists the incomplete copy. */ }
+            throw new IllegalStateException("Could not copy the data. The server's own data is unchanged. "+e.getMessage(),e);
+        }
+    }
+
+    /** Replaces a server's data. Unless declined, the current data is copied first, and a failed copy changes nothing. */
+    private void replace(ObjectNode row,String volume,String image,boolean keep,String restored,Runnable work) {
+        String name="auto-"+LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")),target=snapshotVolume(row,name);
+        if(keep && exists(target)) throw new IllegalStateException("An automatic snapshot is still being made. Try again.");
+        whileStopped(row,()->{
+            if(keep) copy(row,volume,target,name,image,true);
+            work.run();
+        });
+        if(keep) prune(row,restored);
+    }
+
+    // Only removes copies that PortKit made itself. Named snapshots stay until the user deletes them.
+    private void prune(ObjectNode row,String restored) {
+        try {
+            String prefix=snapshotVolume(row,"auto-");
+            var old=docker.call("volume","ls","-q","--filter","label="+AUTO+"=true").lines()
+                .filter(name->name.startsWith(prefix)).sorted(Comparator.reverseOrder()).skip(KEEP).toList();
+            for(String name:old) {
+                var info=inspect(name);
+                if(!name.equals(restored) && isSnapshot(name,info) && "true".equals(info.path("Labels").path(AUTO).asText())
+                    && ServiceCatalog.volumePart(row).equals(info.path("Labels").path("io.portkit.snapshot-service").asText()))
+                    docker.call("volume","rm",name);
+            }
+        } catch(RuntimeException ignored) { /* The data is already replaced. Old copies stay in Saved data. */ }
+    }
+
+    public synchronized ArrayNode restore(String id,String name,String typedPort,boolean keep) {
         var row=confirmed(id,typedPort);
         String source=snapshotVolume(row,name);
         if(!exists(source)) throw new IllegalArgumentException("No snapshot named "+name+" exists for this server.");
@@ -147,16 +184,17 @@ public class SnapshotService {
             throw new IllegalStateException("This snapshot was made with "+saved+" and the server runs "+current+". Nothing was changed.");
         String volume=servers.verifiedVolume(row);
         docker.ensureImage(COPY_IMAGE);
-        checkSpace(source);
-        whileStopped(row,()->helper(RESTORE,source+":/from:ro",volume+":/to"));
+        if(keep) checkSpace(source,volume); else checkSpace(source);
+        replace(row,volume,current,keep,source,()->helper(RESTORE,source+":/from:ro",volume+":/to"));
         return inventory();
     }
 
-    public synchronized ArrayNode reset(String id,String typedPort) {
+    public synchronized ArrayNode reset(String id,String typedPort,boolean keep) {
         var row=confirmed(id,typedPort);
         String volume=servers.verifiedVolume(row);
         docker.ensureImage(COPY_IMAGE);
-        whileStopped(row,()->helper(RESET,volume+":/to"));
+        if(keep) checkSpace(volume);
+        replace(row,volume,keep?image(id):"",keep,"",()->helper(RESET,volume+":/to"));
         return inventory();
     }
 
@@ -253,7 +291,8 @@ public class SnapshotService {
                 .put("label",labels.path("io.portkit.snapshot-name").asText())
                 .put("project","portkit-"+name.substring("portkit-snap-".length(),"portkit-snap-".length()+12))
                 .put("image",labels.path("io.portkit.snapshot-image").asText())
-                .put("port",labels.path("io.portkit.snapshot-port").asText());
+                .put("port",labels.path("io.portkit.snapshot-port").asText())
+                .put("auto","true".equals(labels.path(AUTO).asText()));
             else {
                 String project=labels.path("com.docker.compose.project").asText(),dir=paths.path(project);
                 item.put("service",labels.path("com.docker.compose.volume").asText())

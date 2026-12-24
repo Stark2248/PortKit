@@ -176,11 +176,63 @@ public final class PortKit {
         }
     }
 
-    static boolean confirmReplace(BufferedReader input,String action,String port) throws IOException {
-        return port.equals(ask(input,action+" This cannot be undone. Type "+port+" to confirm:"));
+    /** Reads NAME=value lines of the environment kit. Comments and blank lines are skipped. */
+    static Map<String,String> environment(String kit) {
+        var result=new LinkedHashMap<String,String>();
+        for(String line:kit.lines().toList()) {
+            int at=line.indexOf('=');
+            if(at>0 && line.substring(0,at).matches("[A-Za-z_][A-Za-z0-9_]*")) result.put(line.substring(0,at),line.substring(at+1));
+        }
+        return result;
     }
 
-    private void data(String action,Path dir,String service,String name,List<String> fields) throws IOException,InterruptedException {
+    /** Windows starts only .exe files by bare name, so npm needs its full path to npm.cmd. */
+    static String resolve(String command,String path,String extensions) {
+        if(path==null || command.contains("/") || command.contains("\\") || command.matches(".*[.][A-Za-z]{2,4}$")) return command;
+        for(String folder:path.split(";")) for(String extension:extensions.split(";")) {
+            if(folder.isBlank() || extension.isBlank()) continue;
+            var file=Path.of(folder.replace("\"",""),command+extension.toLowerCase(Locale.ROOT));
+            if(Files.isRegularFile(file)) return file.toString();
+        }
+        return command;
+    }
+
+    private static int launch(List<String> command,Map<String,String> settings) throws InterruptedException {
+        var builder=new ProcessBuilder(command);
+        if(System.getProperty("os.name").startsWith("Windows"))
+            command.set(0,resolve(command.getFirst(),System.getenv("PATH"),Objects.requireNonNullElse(System.getenv("PATHEXT"),".COM;.EXE;.BAT;.CMD")));
+        builder.environment().putAll(settings);
+        System.err.println("Set "+String.join(", ",settings.keySet()));
+        try { return attached(builder); }
+        catch(IOException e) {
+            System.err.println("Cannot run "+command.getFirst()+". Check that it is installed and on your PATH.");
+            return 127;
+        }
+    }
+
+    /** Runs a program in this terminal. After Ctrl+C it gets time to shut down before the prompt returns. */
+    private static int attached(ProcessBuilder builder) throws IOException,InterruptedException {
+        var process=builder.inheritIO().start();
+        var hook=new Thread(()->{
+            try {
+                if(process.waitFor(5,java.util.concurrent.TimeUnit.SECONDS)) return;
+                process.descendants().forEach(ProcessHandle::destroy);
+                process.destroy();
+                process.waitFor(10,java.util.concurrent.TimeUnit.SECONDS);
+            } catch(InterruptedException ignored) { /* The terminal is closing. */ }
+        });
+        Runtime.getRuntime().addShutdownHook(hook);
+        int code=process.waitFor();
+        try { Runtime.getRuntime().removeShutdownHook(hook); }
+        catch(IllegalStateException ignored) { /* Already shutting down. */ }
+        return code;
+    }
+
+    static boolean confirmReplace(BufferedReader input,String action,String port) throws IOException {
+        return port.equals(ask(input,action+" Type "+port+" to confirm:"));
+    }
+
+    private void data(String action,Path dir,String service,String name,List<String> fields,boolean keep) throws IOException,InterruptedException {
         var preview=post("drop-preview",fields);
         String id=preview.headers().firstValue("X-PortKit-Id").orElse(""),port=preview.headers().firstValue("X-PortKit-Port").orElse("");
         if(!id.matches("[0-9a-f]{64}") || !port.matches("[0-9]{1,5}")) throw new IllegalStateException("Cannot verify the selected server.");
@@ -197,13 +249,15 @@ public final class PortKit {
         System.out.printf("Project  %s%nServer   %s on 127.0.0.1:%s (%s)%n",dir,service,port,preview.body());
         boolean restore=action.equals("restore");
         var input=new BufferedReader(new InputStreamReader(System.in,UTF_8));
-        if(!confirmReplace(input,restore?"Replace all current data with snapshot "+name+"?":"Delete all current data and start empty?",port)) {
+        if(!confirmReplace(input,(restore?"Replace all current data with snapshot "+name+"?":"Delete all current data and start empty?")
+            +(keep?" PortKit keeps an automatic snapshot of it first.":" This cannot be undone."),port)) {
             System.out.println("Cancelled. Nothing was changed.");
             return;
         }
         send(path+action,type,HttpRequest.BodyPublishers.ofString("{\"confirmed\":true,\"typedPort\":"+quote(port)
-            +(restore?",\"snapshot\":"+quote(name):"")+"}"),30);
+            +",\"keepCurrent\":"+keep+(restore?",\"snapshot\":"+quote(name):"")+"}"),60);
         System.out.println(restore?"Restored "+service+" from "+name+".":"Reset "+service+". It starts with an empty data volume.");
+        if(keep) System.out.println("The previous data is in an automatic snapshot. List it with portkit snapshots "+service+".");
     }
 
     private static String ask(BufferedReader input,String prompt) throws IOException {
@@ -291,7 +345,10 @@ public final class PortKit {
                 portkit logs [SERVICE [-f]]
                 portkit snapshot SERVICE [NAME] | snapshots SERVICE
                 portkit restore SERVICE NAME | reset SERVICE  (interactive, replaces data)
+                Both keep the current data as an automatic snapshot. Add --no-snapshot to skip it.
                 portkit seed SERVICE FILE
+                portkit run [SERVICES] -- COMMAND
+                Starts the project's services and runs COMMAND with their connection settings.
                 portkit kit [SERVICE] [--framework NAME] [--save]
                 Frameworks: spring-boot, spring-boot-yml, django, express, env, sqlalchemy, prisma, go, dotnet
                 portkit export [--save]          Write a Compose file that works without PortKit
@@ -299,6 +356,14 @@ public final class PortKit {
             return;
         }
         String action=args.removeFirst();
+        List<String> command=null;
+        if(action.equals("run")) {
+            int split=args.indexOf("--");
+            if(split<0 || split==args.size()-1) throw new IllegalArgumentException("Use portkit run [SERVICES] -- COMMAND, for example portkit run -- npm start");
+            command=new ArrayList<>(args.subList(split+1,args.size()));
+            args.subList(split,args.size()).clear();
+            action="up";
+        }
         if(action.equals("doctor")) {
             boolean json=args.remove("--json");
             if(!args.isEmpty()) throw new IllegalArgumentException("Use portkit doctor [--json]");
@@ -333,7 +398,10 @@ public final class PortKit {
         String manifest=Files.exists(file)?Files.readString(file):null;
         if((custom!=null || scrape!=null) && (manifest!=null || args.isEmpty()))
             throw new IllegalArgumentException("Use --custom and --scrape with service names in a new project. Edit portkit.json to change them.");
+        boolean keep=!args.remove("--no-snapshot");
+        if(!keep && !action.equals("restore") && !action.equals("reset")) throw new IllegalArgumentException("Use --no-snapshot with restore or reset.");
         ensureMonitor();
+        if(command!=null) System.err.println("Starting the services of "+dir+"...");
         if(action.equals("up") && !args.isEmpty()) {
             var specs=new ArrayList<String>();
             for(String arg:args) specs.add(param("spec",arg));
@@ -369,7 +437,7 @@ public final class PortKit {
             if(args.size()<least || args.size()>most) throw new IllegalArgumentException("Run portkit --help to see how to use "+action+".");
             String service=args.removeFirst(),name=args.isEmpty()?"":args.removeFirst();
             fields.add(param("service",service));
-            if(!action.equals("seed")) data(action,dir,service,name,fields);
+            if(!action.equals("seed")) data(action,dir,service,name,fields,keep);
             else {
                 Path script=Path.of(name);
                 if(!Files.isRegularFile(script)) throw new IOException("Cannot find the seed file "+name+".");
@@ -388,6 +456,7 @@ public final class PortKit {
         }
         if(!args.isEmpty()) throw new IllegalArgumentException("Unexpected argument: "+args.getFirst());
         var response=post(action,fields);
+        if(command!=null) System.exit(launch(command,environment(response.body())));
         if(save) save(dir,response.headers().firstValue("X-PortKit-File").orElseThrow(),response.body());
         else if(!response.body().isBlank()) System.out.println(response.body());
     }
@@ -404,7 +473,7 @@ public final class PortKit {
                     var cmd=new ArrayList<>(List.of(java(),"-Dportkit.data.dir="+data,
                         "-Dportkit.version="+slot.split("-")[0],"-jar",root.resolve(slot).resolve("portkit.jar").toString()));
                     cmd.addAll(List.of(args));
-                    System.exit(new ProcessBuilder(cmd).inheritIO().start().waitFor());
+                    System.exit(attached(new ProcessBuilder(cmd)));
                 }
             }
             if(args.length==1 && (args[0].equals("--version") || args[0].equals("version"))) {

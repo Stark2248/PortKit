@@ -127,18 +127,21 @@ class ServerController {
     }
 
     // Both replace a server's current data, so both repeat its port like Drop does.
-    record Replace(boolean confirmed, String snapshot, String typedPort) {}
+    // Without "keepCurrent" the current data is copied to an automatic snapshot first.
+    record Replace(boolean confirmed, String snapshot, String typedPort, Boolean keepCurrent) {
+        boolean keep() { return !Boolean.FALSE.equals(keepCurrent); }
+    }
 
     @PostMapping("/servers/{id}/restore")
     JsonNode restore(@PathVariable String id, @RequestBody Replace request) {
         if (!request.confirmed()) throw new IllegalArgumentException("Confirm the restore before replacing data.");
-        return snapshots.restore(id, request.snapshot(), request.typedPort());
+        return snapshots.restore(id, request.snapshot(), request.typedPort(), request.keep());
     }
 
     @PostMapping("/servers/{id}/reset")
     JsonNode reset(@PathVariable String id, @RequestBody Replace request) {
         if (!request.confirmed()) throw new IllegalArgumentException("Confirm the reset before deleting data.");
-        return snapshots.reset(id, request.typedPort());
+        return snapshots.reset(id, request.typedPort(), request.keep());
     }
 
     @PostMapping(value="/servers/{id}/seed", consumes="application/octet-stream")

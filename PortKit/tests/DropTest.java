@@ -21,6 +21,18 @@ class DropTest {
         if(!PortKit.confirmReplace(new BufferedReader(new StringReader("15438\n")),"Reset?","15438")) throw new AssertionError("port");
         if(!PortKit.message("{\"error\":\"Type \\\"a\\\".\\nRetry\"}").equals("Type \"a\".\nRetry")) throw new AssertionError("message");
         if(!PortKit.quote("a\"\\\n").equals("\"a\\\"\\\\\\u000a\"")) throw new AssertionError("quote");
+        var env=PortKit.environment("# postgres\nDATABASE_URL=postgresql://a:b@h/x?y=z\n\nnot a setting\nEMPTY=\n");
+        if(!env.equals(java.util.Map.of("DATABASE_URL","postgresql://a:b@h/x?y=z","EMPTY",""))) throw new AssertionError(env);
+        var folder=java.nio.file.Files.createTempDirectory("portkit");
+        var npm=java.nio.file.Files.createFile(folder.resolve("npm.cmd"));
+        try {
+            if(!PortKit.resolve("npm","missing;"+folder,".EXE;.CMD").equals(npm.toString())) throw new AssertionError("npm.cmd");
+            if(!PortKit.resolve("other",folder.toString(),".EXE;.CMD").equals("other")) throw new AssertionError("other");
+            if(!PortKit.resolve("./npm",folder.toString(),".CMD").equals("./npm")) throw new AssertionError("relative");
+        } finally {
+            java.nio.file.Files.delete(npm);
+            java.nio.file.Files.delete(folder);
+        }
         System.out.println("Drop confirmation checks passed.");
     }
 }

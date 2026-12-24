@@ -275,3 +275,5 @@ summary {
 .saved-data li { border-top: 1px solid var(--border); padding: 12px 0; }
 .saved-data small { display: block; overflow-wrap: anywhere; }
 .saved-data .line { flex-wrap: wrap; }
+.danger-zone .keep-copy { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.danger-zone .keep-copy input { width: auto; margin: 0; flex: none; }
