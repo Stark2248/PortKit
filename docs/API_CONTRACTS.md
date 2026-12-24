@@ -103,6 +103,17 @@ All endpoints produce `text/plain`. Responses from `/{action}` may include `X-Po
 | `GET` | `/api/resources/{id}/history` | `?minutes=<int>` | `List<ResourceMonitor.Point>` (`id` can be `all`) |
 | `POST` | `/api/resources/{id}/alerts` | `ResourceAlerts.Settings` | Updated `ResourceMonitor.Overview` |
 
+## Project Workspaces
+
+| Method | Path | Body / Params | Response |
+| --- | --- | --- | --- |
+| `GET` | `/api/workspaces` | — | `List<WorkspaceService.Workspace>` |
+| `POST` | `/api/workspaces` | `{ name, description?, color? }` | Created `Workspace` |
+| `POST` | `/api/workspaces/{id}` | `{ name, description?, color? }` | Updated `Workspace` |
+| `POST` | `/api/workspaces/{id}/delete` | `{}` | `{ deleted: true }` (servers become unassigned; Docker data is kept) |
+| `POST` | `/api/workspaces/assign` | `{ serverId, workspaceId }` | Updated `List<Workspace>` (`null`/empty `workspaceId` unassigns) |
+| `POST` | `/api/workspaces/{id}/kit` | `{ framework }` | Combined connection kit JSON for managed servers in workspace |
+
 ## Service Helpers (Clients, Kafka UI, LocalStack)
 
 | Method | Path | Body / Params | Response |

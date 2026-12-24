@@ -1,7 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as api from '../src/api/monitor.js'
-import { filters, filterServers, groupServers, isSecret, parseEnvironment, parseVariables, snapshotsFor } from '../src/servers.js'
+import {
+  filters,
+  filterServers,
+  groupServers,
+  isSecret,
+  parseEnvironment,
+  parseVariables,
+  partitionByWorkspace,
+  snapshotsFor,
+  summarizeMetrics,
+} from '../src/servers.js'
 
 test('progress belongs to one creation request and stops when it finishes', async (t) => {
   const paths = []
@@ -222,4 +232,52 @@ test('custom image variables keep the whole value and reject other text', () => 
   assert.deepEqual(parseVariables('# note\nA=1\r\n\nURL=http://x/?a=b '), { A: '1', URL: 'http://x/?a=b ' })
   assert.throws(() => parseVariables('no value'))
   assert.ok(isSecret('DB_PASSWORD') && isSecret('api_token') && !isSecret('REGION'))
+})
+
+test('workspace API helpers send expected paths, headers and payloads', async (t) => {
+  const calls = capture(t)
+  await api.listWorkspaces()
+  await api.createWorkspace({ name: 'Microbase Project', description: 'Events', color: '#2563eb' })
+  await api.updateWorkspace('ws/1', { name: 'Microbase', description: '', color: '#059669' })
+  await api.assignWorkspace('kafka-1', 'ws/1')
+  await api.assignWorkspace('kafka-1', null)
+  await api.getWorkspaceKit('ws/1', 'spring-boot-yml')
+  await api.deleteWorkspace('ws/1')
+  assert.equal(calls[0].path, '/api/workspaces')
+  assert.equal(calls[0].method, undefined)
+  for (const call of calls.slice(1)) {
+    assert.equal(call.method, 'POST')
+    assert.equal(call.headers['X-PortKit'], 'monitor')
+  }
+  assert.deepEqual(calls.slice(1).map((c) => [c.path, JSON.parse(c.body)]), [
+    ['/api/workspaces', { name: 'Microbase Project', description: 'Events', color: '#2563eb' }],
+    ['/api/workspaces/ws%2F1', { name: 'Microbase', description: '', color: '#059669' }],
+    ['/api/workspaces/assign', { serverId: 'kafka-1', workspaceId: 'ws/1' }],
+    ['/api/workspaces/assign', { serverId: 'kafka-1', workspaceId: null }],
+    ['/api/workspaces/ws%2F1/kit', { framework: 'spring-boot-yml' }],
+    ['/api/workspaces/ws%2F1/delete', {}],
+  ])
+})
+
+test('partitionByWorkspace and summarizeMetrics group servers and aggregate resources', () => {
+  const rows = [
+    { id: 'kafka-1', service: 'kafka' },
+    { id: 'pg-1', service: 'postgres' },
+    { id: 'redis-1', service: 'redis' },
+  ]
+  const workspaces = [
+    { id: 'w1', name: 'Microbase Project', description: 'Core', color: '#2563eb', serverIds: ['kafka-1', 'pg-1'] },
+    { id: 'w2', name: 'Empty', description: '', color: '#059669', serverIds: [] },
+  ]
+  const { groups, unassigned } = partitionByWorkspace(rows, workspaces)
+  assert.deepEqual(groups.map((g) => [g.name, g.rows.map((r) => r.id)]), [
+    ['Microbase Project', ['kafka-1', 'pg-1']],
+    ['Empty', []],
+  ])
+  assert.deepEqual(unassigned.map((r) => r.id), ['redis-1'])
+  assert.deepEqual(summarizeMetrics(groups[0].rows, {
+    'kafka-1': { cpu: 12.5, memory: 512, disk: 100 },
+    'pg-1': { cpu: 2.5, memory: 256, disk: 50 },
+  }), { cpu: 15, memory: 768, disk: 150 })
+  assert.equal(summarizeMetrics(groups[1].rows, {}), null)
 })

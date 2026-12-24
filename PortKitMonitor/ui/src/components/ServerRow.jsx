@@ -1,8 +1,25 @@
-import React from 'react'
+import React, { useState } from 'react'
 import Icon from './Icon'
 import { isDatabase, isStopped } from '../servers.js'
 import { ResourceStrip } from './ResourceStrip'
-export default function ServerRow({ server: r, name, busy, offline, perform, onConnect, onLogs, onDrop, onData, metrics, alerts, onMetrics }) {
+export default function ServerRow({
+  server: r,
+  name,
+  busy,
+  offline,
+  perform,
+  onConnect,
+  onLogs,
+  onDrop,
+  onData,
+  metrics,
+  alerts,
+  onMetrics,
+  workspaces = [],
+  workspaceId = '',
+  onMoveWorkspace,
+}) {
+  const [dragging, setDragging] = useState(false)
   const running = r.state === 'running',
     stopped = isStopped(r.state)
   const restarting = busy === 'restart:' + r.id
@@ -13,15 +30,43 @@ export default function ServerRow({ server: r, name, busy, offline, perform, onC
     : stopped
       ? 'Stopped'
       : r.state
+  const canDrag = !!onMoveWorkspace && !busy
   return (
-    <article className="grid">
+    <article
+      className={'grid' + (dragging ? ' dragging' : '')}
+      draggable={canDrag}
+      onDragStart={(e) => {
+        setDragging(true)
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/portkit-server', r.id)
+        e.dataTransfer.setData('text/plain', r.id)
+      }}
+      onDragEnd={() => setDragging(false)}
+    >
       <div className="identity">
+        {workspaces.length > 0 && (
+          <span className="drag-handle" title="Drag to a workspace" aria-hidden="true">⋮⋮</span>
+        )}
         <span className={'badge ' + r.service}>
           <Icon name={isDatabase(r.service) || ['mysql', 'mongodb'].includes(r.service) ? 'db' : 'logo'} />
         </span>
         <div>
           <strong>{name}{r.version && ' ' + r.version}</strong>
           <small title={r.dir}>{r.project}</small>
+          {workspaces.length > 0 && onMoveWorkspace && (
+            <select
+              className="workspace-select"
+              aria-label={'Workspace for ' + name + ' on port ' + r.port}
+              disabled={!!busy}
+              value={workspaceId}
+              onChange={(e) => onMoveWorkspace(r.id, e.target.value || null)}
+            >
+              <option value="">Unassigned</option>
+              {workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>{ws.name}</option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
       <code className="port">{r.port}</code>

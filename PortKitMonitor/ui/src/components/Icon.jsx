@@ -16,6 +16,7 @@ const paths = {
   code: 'M7 7l-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16',
   download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',
+  edit: 'M4 20h4l10.5-10.5-4-4L4 16v4z M13.5 6.5l4 4',
 }
 export default function Icon({ name }) {
   return (

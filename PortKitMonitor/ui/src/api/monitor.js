@@ -67,6 +67,12 @@ export const recreateVolume = (name) => request('volumes/' + encodeURIComponent(
 export const deleteVolume = (name, typedName) =>
   request('volumes/' + encodeURIComponent(name) + '/delete', { confirmed: true, typedName })
 export const getProjectKit = (dir, framework) => request('kit/project', { dir, framework })
+export const listWorkspaces = () => request('workspaces')
+export const createWorkspace = (workspace) => request('workspaces', workspace)
+export const updateWorkspace = (id, workspace) => request('workspaces/' + encodeURIComponent(id), workspace)
+export const deleteWorkspace = (id) => request('workspaces/' + encodeURIComponent(id) + '/delete', {})
+export const assignWorkspace = (serverId, workspaceId) => request('workspaces/assign', { serverId, workspaceId: workspaceId || null })
+export const getWorkspaceKit = (id, framework) => request('workspaces/' + encodeURIComponent(id) + '/kit', { framework })
 export const openClient = (id, client) =>
   request(serverPath(id) + '/open/' + encodeURIComponent(client), {})
 export const pgAdminProfile = (id) => request(serverPath(id) + '/pgadmin-profile', {})

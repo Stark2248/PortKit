@@ -43,6 +43,7 @@ transfers/
 portkit-autostop.json
 portkit-volumes.json
 portkit-console-ports.json
+portkit-workspaces.json
 portkit.json
 !/PortKit/demo/portkit.json
 !/PortKit/example/portkit.json

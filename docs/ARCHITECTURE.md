@@ -79,6 +79,7 @@ PortKit has **no application database**. It persists small JSON files and delega
 | Volume map | `<monitor-dir>/portkit-volumes.json` | Maps Compose project identity to its folder |
 | Console ports | `<monitor-dir>/portkit-console-ports.json` | Keeps companion/console ports stable |
 | Resource alerts | `<monitor-dir>/resource-alerts.json` | Alert rules (keyed by container ID), active events, bounded history |
+| Project workspaces | `<monitor-dir>/portkit-workspaces.json` | User-defined workspaces (name, description, color, assigned container IDs) |
 | Service data | Docker named volumes | Persistent data; retained on drop by default |
 | Snapshots | `portkit-snap-*` Docker volumes | Named (never auto-pruned) and automatic backups |
 | Transfer staging | `<monitor-dir>/transfers/` | Short-lived archive files for export/import |

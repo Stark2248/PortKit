@@ -1,21 +1,25 @@
 import React, { useEffect, useState } from 'react'
 import Dialog from '../components/Dialog'
 import ConnectionKit from '../components/ConnectionKit'
-import { getProjectKit } from '../api/monitor.js'
+import { getProjectKit, getWorkspaceKit } from '../api/monitor.js'
 
 export default function ProjectKitDialog({ group, frameworks, close }) {
   const [framework, setFramework] = useState('env')
   const [kit, setKit] = useState(null)
   const [error, setError] = useState('')
+  const target = group.workspaceId || group.dir
   useEffect(() => {
     let active = true
     setKit(null)
     setError('')
-    getProjectKit(group.dir, framework)
+    const load = group.workspaceId
+      ? getWorkspaceKit(group.workspaceId, framework)
+      : getProjectKit(group.dir, framework)
+    load
       .then((result) => active && setKit(result))
       .catch((e) => active && setError(e.message))
     return () => { active = false }
-  }, [group.dir, framework])
+  }, [group.workspaceId, group.dir, target, framework])
   return (
     <Dialog aria-labelledby="project-kit-title" close={close}>
       <h2 id="project-kit-title">{group.name} · connection kit</h2>

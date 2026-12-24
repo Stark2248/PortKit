@@ -10,13 +10,16 @@ import ExitDialog from './dialogs/ExitDialog'
 import UpdateDialog from './dialogs/UpdateDialog'
 import { useServers } from './hooks/useServers.js'
 import { useResources } from './hooks/useResources.js'
+import { useWorkspaces } from './hooks/useWorkspaces.js'
 import MetricsDialog from './dialogs/MetricsDialog'
 import DataDialog from './dialogs/DataDialog'
 import SavedDataDialog from './dialogs/SavedDataDialog'
 import ProjectKitDialog from './dialogs/ProjectKitDialog'
+import WorkspaceDialog from './dialogs/WorkspaceDialog'
 
 function Dashboard({ onExit }) {
   const { catalog, version, rows, busy, error, offline, notice, dismiss, perform, performAll, refresh } = useServers()
+  const ws = useWorkspaces()
   const [inventoryVersion, setInventoryVersion] = useState(0)
   const [modal, setModal] = useState(null)
   const resources = useResources(inventoryVersion)
@@ -26,6 +29,7 @@ function Dashboard({ onExit }) {
   function reloadInventory() {
     setInventoryVersion((version) => version + 1)
     refresh()
+    ws.reload()
   }
 
   const launcher = catalog?.launcher || "java -jar target/monitor-1.0.jar"
@@ -51,7 +55,7 @@ function Dashboard({ onExit }) {
             </button>
           </div>
         </div>
-        {(offline || error) && <p role="alert">{offline || error}</p>}
+        {(offline || error || ws.error) && <p role="alert">{offline || error || ws.error}</p>}
         {notice && (
           <div className="line notice" role="status">
             {notice}
@@ -75,6 +79,10 @@ function Dashboard({ onExit }) {
           onData={(row) => setModal({ type: 'data', row })}
           onAll={performAll}
           onKit={(group) => setModal({ type: 'kit', group })}
+          workspaces={ws.workspaces}
+          onNewWorkspace={() => setModal({ type: 'workspace' })}
+          onEditWorkspace={(workspace) => setModal({ type: 'workspace', workspace })}
+          onMoveWorkspace={ws.assign}
         />
         <p className="note">
           Auto-stop waits for the chosen time without incoming traffic or open connections. PortKit
@@ -91,6 +99,15 @@ function Dashboard({ onExit }) {
       )}
       {modal?.type === 'saved' && <SavedDataDialog close={close} onChange={refresh} />}
       {modal?.type === 'kit' && <ProjectKitDialog group={modal.group} frameworks={catalog.frameworks} close={close} />}
+      {modal?.type === 'workspace' && (
+        <WorkspaceDialog
+          workspace={modal.workspace}
+          busy={ws.saving}
+          onSave={(payload) => modal.workspace ? ws.update(modal.workspace.id, payload) : ws.create(payload)}
+          onDelete={ws.remove}
+          close={close}
+        />
+      )}
       {modal?.type === 'updates' && <UpdateDialog close={close} />}
       {modal?.type === 'logs' && (
         <LogsDialog server={modal.row} name={title(modal.row)} close={close} />
