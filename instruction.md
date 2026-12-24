@@ -2,9 +2,31 @@
 
 Use this guide to change, test, and package PortKit. Read [context.md](context.md) for the architecture, feature boundaries, and data model. The [illustrated walkthrough](README.md) follows a PostgreSQL request through the code.
 
+## Start a session in OpenCode
+
+Open the repository root, the directory containing this file and both Java projects. The tracked [AGENTS.md](AGENTS.md) points OpenCode to these guides. See [OpenCode project instructions](https://opencode.ai/docs/instructions/).
+
+Start with these read-only checks. Compare their output with the [handoff snapshot](context.md#handoff-snapshot). Local files and the current branch take precedence over old version numbers in the docs.
+
+```powershell
+git status -sb
+git log -3 --oneline
+git diff --stat
+git diff --cached --stat
+```
+
+Read existing edits in files you will touch. Preserve them and keep unrelated changes out of your commits. Follow the current request. For a design question, discuss trade-offs before implementing anything. At the end, report changed paths, tests run, skipped checks and remaining risks.
+
+### GitHub workflow
+
+- The remote is [Stark2248/PortKit](https://github.com/Stark2248/PortKit). Treat source and documentation as public. Keep machine-specific paths, private keys, local data, logs and generated credentials out of commits.
+- Work on a focused branch when preparing a PR. Start from an up-to-date `main` after accounting for local changes. Stage explicit paths and inspect `git diff --cached`. Keep commits, pushes, PRs and releases within the user's requested scope.
+- At the last check, `main` required one approval from its sole [code owner](.github/CODEOWNERS), `@Stark2248`, including for admins. New changes dismiss stale approvals. GitHub disallows self-approval, so PRs authored by `Stark2248` cannot satisfy this rule. Flag that conflict before submitting one. Preserve branch protection.
+- [GitHub Actions CI](.github/workflows/ci.yml) runs on pull requests or manual dispatch. It builds and tests the code. Signing and distributing updates remain separate local operations.
+
 ## Run from source
 
-Use the workspace root containing `PortKit/`, `PortKitMonitor/`, and `installers/`. The commands below use PowerShell 7 on Windows. Source builds need JDK 21, Maven, Node.js with npm, and a local Docker engine running Linux containers with Compose v2. Installed users get a bundled Java runtime and compiled UI.
+Use the workspace root containing `PortKit/`, `PortKitMonitor/`, and `installers/`. Prefer PowerShell 7 on Windows. The local build fix also supports Windows PowerShell 5.1. Source builds need JDK 21, Maven and Node.js with npm. CI uses Node 22. Live services need a local Docker engine running Linux containers with Compose v2. Installed users get a bundled Java runtime and compiled UI.
 
 Check the environment and build the CLI and monitor.
 
@@ -21,7 +43,7 @@ npm.cmd --prefix PortKitMonitor/ui run build
 mvn.cmd -f PortKitMonitor/pom.xml package
 ```
 
-Start the development monitor from its own directory so its relative project paths stay consistent. Check whether an installed monitor already owns port 4781 first. The foreground command uses that same port.
+Start the development monitor from its own directory so its relative project paths stay consistent. Check whether an installed monitor already owns port 4781 first. For UI-only testing, append `--server.port=14781` and browse to that port. The CLI expects 4781. A different HTTP port still sees the same Docker engine and existing servers.
 
 ```powershell
 Set-Location PortKitMonitor
@@ -76,14 +98,27 @@ Live Docker tests are opt-in. Inspect the chosen test first. They can download i
 mvn.cmd -f PortKitMonitor/pom.xml "-Dcustom.docker.test=true" "-Dtest=CustomImageTest" test
 ```
 
-Other switches include `search.docker.test`, `services.docker.test`, `logs.docker.test`, and `port.docker.test`. Check [the test sources](PortKitMonitor/src/test/java/local/portkit/service) for prerequisites. Report skipped checks and unresolved failures separately from passing tests.
+Other switches include `search.docker.test`, `services.docker.test`, `metrics.docker.test`, `logs.docker.test`, and `port.docker.test`. Check [the test sources](PortKitMonitor/src/test/java/local/portkit/service) for prerequisites. Run `./PortKit/test.ps1 -DropOnly` after building the CLI for an offline confirmation check. For changes to snapshots, restore, export or import, review [the live database test](PortKit/test-live.sh) and run it on a disposable Linux test setup as described in CI. It replaces test data and removes test volumes.
+
+### Windows troubleshooting
+
+- If PowerShell reports `java : Property settings:`, check `Get-Command java,javac,jar` and inspect the local [build script](PortKit/build.ps1). Windows PowerShell 5.1 treats Java's diagnostic stream as an error under strict error handling. The local fallback reads the compiler's JDK settings directly. Keep actual compiler failures fatal.
+- A normal Windows account may lack symbolic-link privileges. The local [folder test](PortKitMonitor/src/test/java/local/portkit/service/ProjectFoldersTest.java) isolates that case. Check Maven's Surefire reports before claiming every test ran. Avoid disabling the whole suite or elevating permissions to conceal a failure.
 
 ## Package a requested release
 
-Follow [the release guide](installers/README.md). Check existing files in `installers/dist/` and choose a new increasing version. The example below assumes 1.2.15 is still the latest release.
+Follow [the release guide](installers/README.md). Check the release history and local files before selecting a new version. Run the following from the workspace root to list the highest local versions numerically.
 
 ```powershell
-./installers/release.ps1 -Version 1.2.16 -Notes "Replace this with the changes users will see." -Offline
+Get-ChildItem installers/dist/PortKit-*.portkit | ForEach-Object {
+    if ($_.BaseName -match '^PortKit-(\d+\.\d+\.\d+)$') { [version]$Matches[1] }
+} | Sort-Object -Descending | Select-Object -First 5
+```
+
+The example assumes 1.2.17 is still the highest version. Choose a higher number if another build exists. Replace the sample notes and use a clean, reviewed source tree for distribution.
+
+```powershell
+./installers/release.ps1 -Version 1.2.18 -Notes "Replace this with the changes users will see." -Offline
 ```
 
 Run this only on the publisher machine with the matching signing key. Omit `-Offline` when Maven needs to fetch dependencies. Verify the signed file in a disposable installation. [test-update.sh](installers/test-update.sh) contains fixed version examples, so adapt a test copy to the intended versions. Check the active version, CLI, retained project data, and rollback. Building a file leaves installed copies unchanged.
