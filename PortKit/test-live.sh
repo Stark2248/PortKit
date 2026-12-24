@@ -61,7 +61,7 @@ for i in 1 2; do port | pk reset "$service" > /dev/null; done
 [ "$(pk snapshots "$service" | grep -c '^auto-')" = 3 ] && pk snapshots "$service" | grep -q '^first ' || { echo "FAILED: snapshot clean-up"; exit 1; }
 echo "ok: keeps three automatic snapshots and every named one"
 pk down
-pk run -- sh -c 'env | grep -E "^(DATABASE_URL|MYSQL_PORT|MONGODB_URI)=" > /dev/null'
+"$cli" run --project "$project" -- sh -c 'env | grep -E "^(DATABASE_URL|MYSQL_PORT|MONGODB_URI)=" > /dev/null'
 expect none "run starts the services and passes the settings"
-if pk run -- sh -c 'exit 7'; then exit 1; else [ $? = 7 ]; fi
+if "$cli" run --project "$project" -- sh -c 'exit 7'; then exit 1; else [ $? = 7 ]; fi
 echo "Live data tests passed for $spec."
