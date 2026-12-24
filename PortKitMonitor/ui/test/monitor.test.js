@@ -176,13 +176,19 @@ test('data actions send the typed confirmation to one server or volume', async (
   const file = new Blob(['select 1;'])
   await api.createSnapshot('a/1', 'before')
   await api.restoreSnapshot('a', 'before', '5432')
-  await api.resetData('a', '5432')
+  await api.resetData('a', '5432', false)
   await api.setAutoStop('a', 240)
   await api.recreateVolume('portkit-x_postgres')
   await api.deleteVolume('portkit-x_postgres', 'postgres')
   await api.getProjectKit('/demo', 'go')
   await api.seedServer('a', file)
   await api.listVolumes()
+  await api.exportData('a')
+  await api.importData('a', file, '5432')
+  assert.equal(calls[9].path, '/api/servers/a/export')
+  assert.equal(calls[10].path, '/api/servers/a/import?confirmed=true&typedPort=5432&keepCurrent=true')
+  assert.equal(calls[10].body, file)
+  assert.equal(calls[10].headers['X-PortKit'], 'monitor')
   const seed = calls[7]
   assert.equal(seed.path, '/api/servers/a/seed')
   assert.equal(seed.body, file)
@@ -190,8 +196,8 @@ test('data actions send the typed confirmation to one server or volume', async (
   for (const call of calls.slice(0, 8)) assert.equal(call.headers['X-PortKit'], 'monitor')
   assert.deepEqual(calls.slice(0, 7).map((c) => [c.path, JSON.parse(c.body)]), [
     ['/api/servers/a%2F1/snapshots', { name: 'before' }],
-    ['/api/servers/a/restore', { confirmed: true, snapshot: 'before', typedPort: '5432' }],
-    ['/api/servers/a/reset', { confirmed: true, typedPort: '5432' }],
+    ['/api/servers/a/restore', { confirmed: true, snapshot: 'before', typedPort: '5432', keepCurrent: true }],
+    ['/api/servers/a/reset', { confirmed: true, typedPort: '5432', keepCurrent: false }],
     ['/api/servers/a/auto-stop', { minutes: 240 }],
     ['/api/volumes/portkit-x_postgres/recreate', {}],
     ['/api/volumes/portkit-x_postgres/delete', { confirmed: true, typedName: 'postgres' }],

@@ -20,7 +20,7 @@ export function SavedDataList({ items, busy, onRecreate, onDelete }) {
           <div className="line">
             <div>
               <strong>{item.kind === 'snapshot' ? item.label : item.service}</strong>
-              <small>{item.kind === 'snapshot' ? 'Snapshot of ' + item.service + ' · port ' + item.port : item.dir || 'Project folder unknown'}</small>
+              <small>{item.kind === 'snapshot' ? (item.auto ? 'Automatic snapshot of ' : 'Snapshot of ') + item.service + ' · port ' + item.port : item.dir || 'Project folder unknown'}</small>
               <small>{item.size == null ? 'Size unknown' : format('disk', item.size)} · {day(item.created)}</small>
             </div>
             <div className="line">

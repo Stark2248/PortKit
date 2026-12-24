@@ -85,6 +85,15 @@ Describe a Docker Hub image in a JSON file and give it a host port. PortKit save
 
 The file may contain passwords. PortKit writes them to `portkit.json` too, so keep both out of version control.
 
+## Run your application
+
+```powershell
+.\portkit.cmd run -- npm start
+.\portkit.cmd run postgres redis -- mvn spring-boot:run
+```
+
+`run` starts the project's services, waits until they are ready and starts your command with the connection settings as environment variables. No `.env` file is needed. PortKit's values replace variables with the same name. The command runs in the current directory, and PortKit returns its exit code. The services keep running afterwards. Name services only the first time, in a folder without `portkit.json`.
+
 ## Connection kits
 
 After startup, use these commands to see the settings again or save a dotenv file in the target project.
@@ -148,7 +157,16 @@ An installed `portkit` starts the monitor when it is not running. A copy built f
 .\portkit.cmd reset postgres --project demo
 ```
 
-`restore` and `reset` permanently replace the current data. Type the displayed port to confirm. Any other answer cancels.
+`restore` and `reset` replace the current data. Type the displayed port to confirm. Any other answer cancels. PortKit first saves the current data as an automatic snapshot and keeps the last three per server. Add `--no-snapshot` to skip that when disk space is short. The old data is then gone.
+
+### Move data to another computer
+
+```powershell
+.\portkit.cmd export-data postgres shop.portkit.tar.gz --project demo
+.\portkit.cmd import-data postgres shop.portkit.tar.gz --project demo
+```
+
+`export-data` stops the server while it copies and never overwrites a file. Without a file name it creates one in the current directory. `import-data` needs a server of the same service and version, asks for the port and first makes an automatic snapshot. The file is not encrypted and holds everything in the database. PostgreSQL, Oracle and SQL Server files only work on the same processor type. `portkit export` is different: it writes a Compose file without data.
 
 ## Manage services
 
@@ -168,4 +186,4 @@ Use the same project folder for each command. Use `config` to preview Compose se
 
 For trusted local development only. Host ports bind to 127.0.0.1. PostgreSQL uses the database and user app with password localdev. Redis and single-node Kafka use no authentication. Other local processes can access these services.
 
-Run `.\test.ps1` with the backend running for CLI export tests. Run `mvn.cmd test` in PortKitMonitor for shared configuration and lifecycle tests.
+On Linux with Docker, `PortKit/test-live.sh postgres@17` checks seeding, snapshots, restore, reset and `run` against a real database. Run `.\test.ps1` with the backend running for CLI export tests. Run `mvn.cmd test` in PortKitMonitor for shared configuration and lifecycle tests.
