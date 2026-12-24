@@ -2,7 +2,15 @@
 
 PortKit runs development dependencies on a local Docker engine. A developer can start a server, get the connection settings for an application, and manage the container from a browser or Java CLI. The application connects directly to the published Docker port. PortKit does not proxy application traffic.
 
-**Workspace snapshot** — The base installer is **1.2.2**. The newest signed update found in `installers/dist` (local build output) is **1.2.15**, which adds resource graphs, server alerts and a combined memory budget. Check the dashboard header or `portkit --version` from the installed CLI for the active version. The development JAR name `monitor-1.0.jar` comes from Maven.
+## Handoff snapshot
+
+This is one [GitHub repository](https://github.com/Stark2248/PortKit) containing the Java CLI, Spring Boot monitor, React dashboard, installers and documentation. The repository was public at the last GitHub check. The root has an Apache 2.0 [license](LICENSE). Verify current state with Git before making changes.
+
+- **Last observed checkout** — `main` at `3359a7a` includes the collaborator's three merged PRs and [.github/CODEOWNERS](.github/CODEOWNERS). Earlier notes describing PRs 2 and 3 as open are obsolete.
+- **Windows compatibility** — [PortKit/build.ps1](PortKit/build.ps1) locates the JDK packaging tool when Oracle's Windows PATH shim omits it. [ProjectFoldersTest.java](PortKitMonitor/src/test/java/local/portkit/service/ProjectFoldersTest.java) isolates the symlink check so missing Windows privileges skip just that case.
+- **Release state** — The base installer is 1.2.2. Local signed updates in `installers/dist/` include 1.2.15 (monitoring), 1.2.16 (collaborator features) and 1.2.17 (notes say “Test Release”). Both 1.2.16 and 1.2.17 passed signature verification. Check the dashboard header or installed `portkit --version` for the active version. The development JAR name `monitor-1.0.jar` comes from Maven.
+- **Last validation** — The 1.2.16 build passed 30 React tests and 96 Java tests, with 12 Java tests skipped. The collaborator's GitHub run passed four live database jobs. Its macOS job was cancelled. A full local database transfer test was not completed. Recheck CI for the commit you work on.
+- **Next work** — No feature is currently assigned. Project workspaces, an opt-in wake-on-connection proxy, usage-based sleeping and automatic GitHub release numbering were discussed only. Existing project grouping, alerts and idle shutdown already work. The memory budget alerts users and does not enforce a hard limit.
 
 For build commands, test selection, and release procedures, see [instruction.md](instruction.md). For a longer example with source screenshots, open [PortKit-guide.html](PortKit-guide.html).
 
@@ -46,7 +54,9 @@ The 16 managed service IDs come from [ServiceCatalog](PortKitMonitor/src/main/ja
 | Search, storage, identity, and AWS emulation | `elasticsearch`, `minio`, `keycloak`, `localstack` |
 | Monitoring | `prometheus`, `grafana` |
 
-`service@version` selects another version of `postgres`, `mysql` or `mongodb`. Its volume is `<project>_<service>-<version>`; the default version keeps the plain name so that older projects still work. Connection kits cover Spring Boot properties and YAML, Django, Express.js, SQLAlchemy, Prisma, Go, .NET, and environment files. [Kits](PortKitMonitor/src/main/java/local/portkit/service/Kits.java) generates the last four from the environment file. Local credentials are development defaults. SQL Server Developer needs explicit license acceptance and a Linux x86-64 Docker engine. Its earlier live startup test was blocked by an interrupted registry download.
+PostgreSQL supports 16 and 17, MySQL supports 8.4 and 8.0, and MongoDB supports 8.0 and 7.0. Use `service@version` to request a version. Unversioned services retain their original volume names. Check `ServiceCatalog.volumePart` and the existing data before changing versions.
+
+Connection kits cover Spring Boot properties and YAML, Django, Express.js and environment files. [Kits](PortKitMonitor/src/main/java/local/portkit/service/Kits.java) generates SQLAlchemy, Prisma, Go and .NET settings from environment data. Local credentials are development defaults. SQL Server Developer needs explicit license acceptance and a Linux x86-64 Docker engine. Its earlier live startup test was blocked by an interrupted registry download.
 
 Kafka and Redis bundle their respective UIs in the same container. Mongo Express, phpMyAdmin, and Kibana use companion containers grouped under the parent dashboard row. LocalStack lists S3, SQS, SNS, and DynamoDB resources in `us-east-1`. See [the service guide](README.md#additional-services) for ports and console access.
 
@@ -59,6 +69,15 @@ Kafka and Redis bundle their respective UIs in the same container. Mongo Express
 Custom images can have environment variables, one named volume, and a command. The volume carries the `io.portkit.custom-volume` label. A `portkit.json` can hold one custom image next to managed services. PortKit exposes one TCP port and provides a generic environment file. Custom images have no host mounts or auto-stop. A running container may still be waiting for the application to listen. Inspect **Logs** if a connection fails.
 
 Both paths share the provisioning lock and report download and extraction progress through `GET /api/servers/progress?operation=<uuid>`. Cached tags are reused. Some known images have pinned registry fallbacks. Uncatalogued Docker Hub tags can retry a transient download failure once at the original registry.
+
+## Collaborator features to know
+
+| Workflow | Entry points and behavior |
+| --- | --- |
+| Project dashboard | [ProjectGroup.jsx](PortKitMonitor/ui/src/components/ProjectGroup.jsx) groups servers. [ProjectKitDialog.jsx](PortKitMonitor/ui/src/dialogs/ProjectKitDialog.jsx) handles project connection settings. |
+| CLI diagnostics and launch | `portkit doctor --json`, `portkit list --json` and `portkit status --json` support diagnostics. `portkit run --project DIR -- COMMAND` starts a project's services and passes settings to the child process. Options after `--` belong to the child. |
+| Data operations | [DataDialog.jsx](PortKitMonitor/ui/src/dialogs/DataDialog.jsx) and [SavedDataDialog.jsx](PortKitMonitor/ui/src/dialogs/SavedDataDialog.jsx) cover server data and retained volumes. The CLI supports seed, snapshot, snapshots, restore, reset, export-data and import-data. |
+| Export formats | `portkit export` generates Compose configuration. `portkit export-data` creates a database volume archive. A signed `.portkit` file updates the application. Treat exported configuration and data as private. |
 
 ## State and lifecycle
 

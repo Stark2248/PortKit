@@ -19,7 +19,7 @@ class ProjectFoldersTest {
         assertFalse(Files.exists(dir));
     }
 
-    @Test void cleanupKeepsUnexpectedFilesSymlinksAndWrongManifests(@TempDir Path root) throws Exception {
+    @Test void cleanupKeepsUnexpectedFilesAndWrongManifests(@TempDir Path root) throws Exception {
         Path dir=Files.createDirectory(root.resolve("postgres-5432"));
         Path manifest=dir.resolve("portkit.json");
         Files.writeString(manifest,"[\"postgres:5432\"]");
@@ -29,8 +29,22 @@ class ProjectFoldersTest {
         Files.writeString(manifest,"[\"postgres:5433\"]");
         assertFalse(ProjectFolders.cleanup(root,dir,json,"postgres","5432"));
         Files.writeString(manifest,"[\"postgres:5432\"]");
+        assertTrue(ProjectFolders.cleanup(root,dir,json,"postgres","5432"));
+        assertFalse(Files.exists(manifest));
+    }
+
+    @Test void cleanupKeepsSymlinkedProject(@TempDir Path root) throws Exception {
+        Path dir=Files.createDirectory(root.resolve("postgres-5432"));
+        Path manifest=Files.writeString(dir.resolve("portkit.json"),"[\"postgres:5432\"]");
         Path nested=Files.createDirectory(root.resolve("nested"));
-        Files.createSymbolicLink(nested.resolve("postgres-5432"),dir);
+        try {
+            Files.createSymbolicLink(nested.resolve("postgres-5432"),dir);
+        } catch(FileSystemException ex) {
+            if(System.getProperty("os.name").startsWith("Windows") && ex.getReason()!=null
+                && ex.getReason().contains("A required privilege is not held by the client"))
+                org.junit.jupiter.api.Assumptions.abort("Windows did not grant symbolic link creation privileges.");
+            throw ex;
+        }
         assertFalse(ProjectFolders.cleanup(root,nested.resolve("postgres-5432"),json,"postgres","5432"));
         assertTrue(Files.exists(manifest));
         assertTrue(ProjectFolders.cleanup(root,dir,json,"postgres","5432"));
