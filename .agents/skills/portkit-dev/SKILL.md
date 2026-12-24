@@ -15,7 +15,14 @@ used by **Codex**, **OpenCode**, **Antigravity**, and **Claude Code** (via
 `.claude/skills/portkit-dev/SKILL.md`).
 
 For full background, consult [instruction.md](../../../instruction.md) and
-[context.md](../../../context.md) at the repository root. Local files and the
+[context.md](../../../context.md) at the repository root. Focused reference docs:
+- [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md) — system design, flows, storage layout, security
+- [docs/API_CONTRACTS.md](../../../docs/API_CONTRACTS.md) — REST endpoints, headers, records, streaming
+- [docs/TECH_STACK.md](../../../docs/TECH_STACK.md) — verified versions and runtime defaults
+- [docs/CODING_STANDARDS.md](../../../docs/CODING_STANDARDS.md) — layering, safety, testing rules
+- [docs/DECISIONS.md](../../../docs/DECISIONS.md) — key technical decisions
+
+Local files and the
 current Git branch always take precedence over doc snapshots.
 
 ## 1. Start Every Session Safely
