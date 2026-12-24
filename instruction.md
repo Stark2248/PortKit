@@ -107,7 +107,26 @@ Other switches include `search.docker.test`, `services.docker.test`, `metrics.do
 
 ## Package a requested release
 
-Follow [the release guide](installers/README.md). Check the release history and local files before selecting a new version. Run the following from the workspace root to list the highest local versions numerically.
+For React, Spring Boot or CLI changes, create one signed `.portkit` update for Windows, macOS and Linux. Changes to the bundled Java runtime, bootstrap, shortcuts or uninstaller require a [new installer](installers/README.md). GitHub CI runs checks. Signing and distribution happen separately.
+
+### 1. Choose the code to ship
+
+The script packages files from your working directory, including uncommitted edits. For a release from main, merge the reviewed change, wait for checks to pass and run these commands from the repository root in PowerShell 7. If the first command shows local edits, save them before switching branches.
+
+```powershell
+git status --short --branch
+git switch main
+git pull --ff-only origin main
+git log -1 --oneline
+```
+
+### 2. Prepare the publisher machine
+
+Use JDK 21, Maven and Node.js with npm. On a fresh checkout or after UI dependency changes, run `npm --prefix PortKitMonitor/ui ci` (use `npm.cmd` on Windows if PowerShell blocks npm). Check that `Test-Path "$HOME/.portkit-signing/release.pem"` returns True. Keep the matching private key outside Git.
+
+### 3. Choose a version
+
+Compare the latest distributed and installed versions with the highest local versions below. Pick a version above all of them, including test builds.
 
 ```powershell
 Get-ChildItem installers/dist/PortKit-*.portkit | ForEach-Object {
@@ -115,10 +134,16 @@ Get-ChildItem installers/dist/PortKit-*.portkit | ForEach-Object {
 } | Sort-Object -Descending | Select-Object -First 5
 ```
 
-The example assumes 1.2.17 is still the highest version. Choose a higher number if another build exists. Replace the sample notes and use a clean, reviewed source tree for distribution.
+### 4. Build and sign
+
+If the highest version is 1.2.18, the next patch is 1.2.19. Replace the version and notes as needed. The script builds the CLI, tests and builds the dashboard, runs Maven tests, packages the monitor and signs the update. It refuses to overwrite an existing release. Add `-Offline` only when Maven dependencies are cached.
 
 ```powershell
-./installers/release.ps1 -Version 1.2.18 -Notes "Replace this with the changes users will see." -Offline
+pwsh -File ./installers/release.ps1 -Version 1.2.19 -Notes "Replace this with the changes users will see."
 ```
 
-Run this only on the publisher machine with the matching signing key. Omit `-Offline` when Maven needs to fetch dependencies. Verify the signed file in a disposable installation. [test-update.sh](installers/test-update.sh) contains fixed version examples, so adapt a test copy to the intended versions. Check the active version, CLI, retained project data, and rollback. Building a file leaves installed copies unchanged.
+### 5. Test and distribute
+
+Building leaves installed copies unchanged. In a disposable installed Monitor, open **Updates → Update from file**, select `installers/dist/PortKit-1.2.19.portkit` for this example, review the version and notes, then choose **Install and restart**. Verify the dashboard version, `portkit --version`, the change you made and retained project data. For rollback testing, adapt the fixed versions in a copy of [test-update.sh](installers/test-update.sh).
+
+Share the tested file directly or copy it with its original name to the configured update folder for **Check for updates**. The optional `-PublishTo` flag copies the file during the build, before manual testing. See the [release guide](installers/README.md) for distribution details.

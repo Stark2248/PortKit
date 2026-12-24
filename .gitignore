@@ -12,6 +12,12 @@
 !/PortKitMonitor/
 !/installers/
 !/docs/
+!/.agents/
+/.agents/*
+!/.agents/skills/
+!/.claude/
+/.claude/*
+!/.claude/skills/
 
 # Local credentials, generated connection kits and monitor state
 .env
