@@ -1,4 +1,5 @@
 import React from 'react'
+import { isStopped } from '../servers.js'
 import { useDesktopClients } from '../hooks/useDesktopClients.js'
 
 export default function DesktopClients({ server, onChange }) {
@@ -48,7 +49,7 @@ export default function DesktopClients({ server, onChange }) {
                 ))}
               </div>
 
-              {server.state === 'exited' ? (
+              {isStopped(server.state) ? (
                 <button type="button" disabled={pending} onClick={start}>
                   Start server to connect
                 </button>

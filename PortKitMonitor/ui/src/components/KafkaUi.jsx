@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { isStopped } from '../servers.js'
 import { changeServer, kafkaUiStatus, startKafkaUi, stopKafkaUi } from '../api/monitor.js'
 
 export default function KafkaUi({ server, onChange }) {
@@ -59,7 +60,7 @@ export default function KafkaUi({ server, onChange }) {
       </div>
       <p>Create topics, publish messages and inspect consumer groups. Changes apply to this broker.</p>
       <div className="client-actions">
-        {state === 'exited' && (
+        {isStopped(state) && (
           <button type="button" disabled={!!pending} onClick={() => run('broker')}>Start Kafka</button>
         )}
         {!bundled && healthy && ui?.state === 'stopped' && (
@@ -80,7 +81,7 @@ export default function KafkaUi({ server, onChange }) {
           {pending === 'start' ? 'Preparing the image and starting Kafka UI…'
             : pending === 'stop' ? 'Stopping Kafka UI…'
             : pending === 'broker' ? 'Starting Kafka…'
-            : state === 'exited' ? 'Start the broker to connect.'
+            : isStopped(state) ? 'Start the broker to connect.'
             : !healthy ? 'Waiting for a healthy Kafka broker…'
             : !ui ? 'Checking Kafka UI…'
             : ui.state === 'legacy' ? 'Stop and start Kafka UI once to enable writes.'

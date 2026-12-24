@@ -1,10 +1,10 @@
 import React from 'react'
 import Icon from './Icon'
-import { isDatabase } from '../servers.js'
+import { isDatabase, isStopped } from '../servers.js'
 import { ResourceStrip } from './ResourceStrip'
-export default function ServerRow({ server: r, name, busy, offline, perform, onConnect, onLogs, onDrop, metrics, alerts, onMetrics }) {
+export default function ServerRow({ server: r, name, busy, offline, perform, onConnect, onLogs, onDrop, onData, metrics, alerts, onMetrics }) {
   const running = r.state === 'running',
-    stopped = r.state === 'exited'
+    stopped = isStopped(r.state)
   const restarting = busy === 'restart:' + r.id
   const status = restarting ? 'Restarting' : running
     ? r.health === 'healthy'
@@ -20,7 +20,7 @@ export default function ServerRow({ server: r, name, busy, offline, perform, onC
           <Icon name={isDatabase(r.service) || ['mysql', 'mongodb'].includes(r.service) ? 'db' : 'logo'} />
         </span>
         <div>
-          <strong>{name}</strong>
+          <strong>{name}{r.version && ' ' + r.version}</strong>
           <small title={r.dir}>{r.project}</small>
         </div>
       </div>
@@ -30,17 +30,19 @@ export default function ServerRow({ server: r, name, busy, offline, perform, onC
       </span>
       <div className="auto">
         {r.service === 'custom' ? <small>TCP → {r.containerPort}</small> : <>
-        <label title="Stop after one hour without incoming traffic or open client connections">
-          <input
-            type="checkbox"
-            role="switch"
-            aria-label={'Auto-stop after 1 hour on port ' + r.port}
-            disabled={!running || !!busy}
-            checked={!!r.enabled}
-            onChange={() => perform(r, r.enabled ? 'disable' : 'enable')}
-          />
-          <span>Auto-stop · 1h</span>
-        </label>
+        <select
+          title="Stop after this long without incoming traffic or open client connections"
+          aria-label={'Auto-stop on port ' + r.port}
+          disabled={!running || !!busy}
+          value={r.enabled ? r.duration || 60 : 0}
+          onChange={(e) => perform(r, 'auto-stop', Number(e.target.value))}
+        >
+          <option value={0}>Never</option>
+          <option value={30}>30 min</option>
+          <option value={60}>1 hour</option>
+          <option value={240}>4 hours</option>
+          <option value={480}>8 hours</option>
+        </select>
         {r.enabled && (
           <small>
             {r.warning ||
@@ -61,6 +63,12 @@ export default function ServerRow({ server: r, name, busy, offline, perform, onC
         <button disabled={!!busy} onClick={onLogs} aria-label={'View logs for ' + name + ' on port ' + r.port}>
           <Icon name="logs" />
           Logs
+        </button>
+        <button disabled={!!busy || !!offline || (r.service === 'custom' && !r.volume)} onClick={onData}
+          title={r.service === 'custom' && !r.volume ? 'This image has no PortKit data volume' : 'Snapshots, restore, reset and seed files'}
+          aria-label={'Manage data for ' + name + ' on port ' + r.port}>
+          <Icon name="db" />
+          Data
         </button>
         <button
           className="restart"

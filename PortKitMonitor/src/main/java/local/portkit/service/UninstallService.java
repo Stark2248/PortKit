@@ -41,7 +41,8 @@ public final class UninstallService {
             String created = info.path("CreatedAt").asText("");
             if (!project.matches("portkit-[0-9a-f]{12}") || !volume.equals(project+"_"+service)
                     || !volume.equals(info.path("Name").asText()) || created.isBlank()
-                    || ServiceCatalog.SERVICES.stream().noneMatch(s -> s.id().equals(service))
+                    || !(ServiceCatalog.isDataVolume(service)
+                        || "true".equals(labels.path("io.portkit.custom-volume").asText()))
                     || (id.isEmpty() && !"true".equals(labels.path("io.portkit.managed").asText())))
                 throw new IllegalStateException("Unverified volume. Cleanup cancelled.");
             String users = docker.call("ps","-aq","--no-trunc","--filter","volume="+volume);
@@ -57,22 +58,46 @@ public final class UninstallService {
         checkLocal();
         var plan = new TreeMap<String,Target>();
         for (var row : servers.list().values()) {
-            if("custom".equals(row.path("service").asText())) {
+            boolean custom="custom".equals(row.path("service").asText());
+            String port = row.path("port").asText();
+            if(custom && row.path("volume").asText().isEmpty()) {
                 String id=row.path("id").asText();
-                String port=row.path("port").asText();
                 plan.put(id,new Target("","",id,port,row.path("image").asText()+" on port "+port+" (container only)"));
                 continue;
             }
             String volume = servers.verifiedVolume(row);
-            String port = row.path("port").asText();
-            String description = row.path("service").asText()+" on port "+port+" ("+row.path("state").asText()+")";
+            String description = (custom?"Custom image":row.path("service").asText())+" on port "+port
+                +" ("+row.path("state").asText()+")";
             plan.put(volume, inspect(volume,row.path("id").asText(),port,description));
         }
         String marked = docker.call("volume","ls","-q","--filter","label=io.portkit.managed=true");
         for (String name : marked.lines().toList()) {
             if (!plan.containsKey(name)) plan.put(name,inspect(name,"","","Detached data"));
         }
+        String snapshots = docker.call("volume","ls","-q","--filter","label="+SnapshotService.LABEL+"=true");
+        if (snapshots == null) snapshots = "";
+        for (String name : snapshots.lines().toList()) {
+            if (!plan.containsKey(name)) plan.put(name,inspectSnapshot(name));
+        }
         return List.copyOf(plan.values());
+    }
+
+    private Target inspectSnapshot(String name) {
+        try {
+            var info = json.readTree(docker.call("volume","inspect",name)).path(0);
+            var labels = info.path("Labels");
+            String service = labels.path("io.portkit.snapshot-service").asText();
+            if (!"true".equals(labels.path(SnapshotService.LABEL).asText())
+                    || !name.equals(info.path("Name").asText())
+                    || !name.startsWith("portkit-snap-")
+                    || !service.matches(SnapshotService.PART)
+                    || !docker.call("ps","-aq","--filter","volume="+name).isBlank())
+                throw new IllegalStateException("Unverified snapshot volume. Cleanup cancelled.");
+            String description = "Snapshot of "+service+" ("+labels.path("io.portkit.snapshot-name").asText("")+")";
+            return new Target(name,info.path("CreatedAt").asText(""),"","",description);
+        } catch (IOException ex) {
+            throw new IllegalStateException("Cannot verify snapshot volume "+name, ex);
+        }
     }
 
     public void delete(List<Target> approved) {
@@ -83,7 +108,9 @@ public final class UninstallService {
                 servers.drop(t.id(),new DropRequest(true,t.port(),false,""));
                 continue;
             }
-            if (!t.equals(inspect(t.volume(),t.id(),t.port(),t.description())))
+            var current=t.volume().startsWith("portkit-snap-") && t.id().isEmpty()
+                ? inspectSnapshot(t.volume()) : inspect(t.volume(),t.id(),t.port(),t.description());
+            if (!t.equals(current))
                 throw new IllegalStateException("Volume changed. Cleanup stopped.");
             if (t.id().isEmpty()) docker.call("volume","rm",t.volume());
             else servers.drop(t.id(),new DropRequest(true,t.port(),true,t.port()));

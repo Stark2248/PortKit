@@ -1,6 +1,7 @@
 {
   "services": {
     "oracle": {
+      "stop_grace_period": "60s",
       "labels": {"io.portkit.managed":"true"},
       "image": "gvenzl/oracle-free:23-slim",
       "ports": ["127.0.0.1:{{port}}:1521"],

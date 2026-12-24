@@ -4,7 +4,7 @@
       "labels": {
         "io.portkit.managed": "true"
       },
-      "image": "chainguard/minio:latest",
+      "image": "chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7",
       "ports": [
         "127.0.0.1:{{port}}:9000",
         "127.0.0.1::9001"
@@ -21,17 +21,7 @@
         "/data",
         "--console-address",
         ":9001"
-      ],
-      "healthcheck": {
-        "test": [
-          "CMD",
-          "minio",
-          "--version"
-        ],
-        "interval": "6s",
-        "timeout": "10s",
-        "retries": 25
-      }
+      ]
     }
   },
   "volumes": {

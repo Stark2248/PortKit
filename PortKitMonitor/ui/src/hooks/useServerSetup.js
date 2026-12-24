@@ -3,6 +3,7 @@ import { getKit, createServer } from '../api/monitor.js'
 
 export function useServerSetup({ catalog, row, rows, onChange }) {
   const [service, setService] = useState(row?.service || catalog.services[0].id)
+  const [version, setVersion] = useState(row?.version || '')
   const [port, setPort] = useState(row?.port ?? '')
   const [framework, setFramework] = useState('spring-boot')
   const [kit, setKit] = useState(null),
@@ -16,7 +17,7 @@ export function useServerSetup({ catalog, row, rows, onChange }) {
     row ? r.id === row.id : r.service === service && Number(r.port) === Number(port),
   )
   const spring = framework.startsWith('spring-boot')
-  const request = { service, port: port === '' ? null : Number(port), framework }
+  const request = { service: version ? service + '@' + version : service, port: port === '' ? null : Number(port), framework }
   const startedWith = useRef(null)
   useEffect(() => {
     if (startedWith.current === framework) return
@@ -39,7 +40,7 @@ export function useServerSetup({ catalog, row, rows, onChange }) {
       active = false
       clearTimeout(timer)
     }
-  }, [service, port, framework])
+  }, [service, version, port, framework])
   async function create(e) {
     e.preventDefault()
     setBusy(true)
@@ -64,12 +65,15 @@ export function useServerSetup({ catalog, row, rows, onChange }) {
   function chooseService(id) {
     setAccepted(false)
     setService(id)
+    setVersion('')
     setPort('')
   }
   return {
     accepted, setAccepted,
     service,
     chooseService,
+    version,
+    setVersion,
     port,
     setPort,
     framework,

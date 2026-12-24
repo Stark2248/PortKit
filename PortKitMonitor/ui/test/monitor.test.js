@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as api from '../src/api/monitor.js'
-import { filters, filterServers, parseEnvironment } from '../src/servers.js'
+import { filters, filterServers, groupServers, isSecret, parseEnvironment, parseVariables, snapshotsFor } from '../src/servers.js'
 
 test('progress belongs to one creation request and stops when it finishes', async (t) => {
   const paths = []
@@ -154,11 +154,13 @@ test('filters combine state, service, project and port searches', () => {
   const rows = [
     { service: 'postgres', project: 'Demo', state: 'running', port: '15432' },
     { service: 'redis', project: 'demo', state: 'exited', port: '6379' },
+    { service: 'kafka', project: 'demo', state: 'created', port: '19092' },
   ]
   const search = (index, term) => filterServers(rows, filters[index], term, (r) => r.service)
   assert.deepEqual(search(0, ' DEMO '), rows)
   assert.deepEqual(search(1, 'POSTGRES'), [rows[0]])
   assert.deepEqual(search(2, '6379'), [rows[1]])
+  assert.deepEqual(search(2, '19092'), [rows[2]])
   assert.deepEqual(search(2, '15432'), [])
 })
 
@@ -167,4 +169,51 @@ test('connection settings keep embedded equals signs and ignore comments', () =>
     PGUSER: 'app',
     PGPASSWORD: 'x=y',
   })
+})
+
+test('data actions send the typed confirmation to one server or volume', async (t) => {
+  const calls = capture(t)
+  const file = new Blob(['select 1;'])
+  await api.createSnapshot('a/1', 'before')
+  await api.restoreSnapshot('a', 'before', '5432')
+  await api.resetData('a', '5432')
+  await api.setAutoStop('a', 240)
+  await api.recreateVolume('portkit-x_postgres')
+  await api.deleteVolume('portkit-x_postgres', 'postgres')
+  await api.getProjectKit('/demo', 'go')
+  await api.seedServer('a', file)
+  await api.listVolumes()
+  const seed = calls[7]
+  assert.equal(seed.path, '/api/servers/a/seed')
+  assert.equal(seed.body, file)
+  assert.equal(calls[8].method, undefined)
+  for (const call of calls.slice(0, 8)) assert.equal(call.headers['X-PortKit'], 'monitor')
+  assert.deepEqual(calls.slice(0, 7).map((c) => [c.path, JSON.parse(c.body)]), [
+    ['/api/servers/a%2F1/snapshots', { name: 'before' }],
+    ['/api/servers/a/restore', { confirmed: true, snapshot: 'before', typedPort: '5432' }],
+    ['/api/servers/a/reset', { confirmed: true, typedPort: '5432' }],
+    ['/api/servers/a/auto-stop', { minutes: 240 }],
+    ['/api/volumes/portkit-x_postgres/recreate', {}],
+    ['/api/volumes/portkit-x_postgres/delete', { confirmed: true, typedName: 'postgres' }],
+    ['/api/kit/project', { dir: '/demo', framework: 'go' }],
+  ])
+})
+
+test('servers group by project folder and snapshots match one server', () => {
+  const rows = [{ id: 1, dir: '/a/shop' }, { id: 2, dir: 'C:\\b\\shop' }, { id: 3, dir: '/a/shop' }]
+  assert.deepEqual(groupServers(rows).map((g) => [g.name, g.rows.map((r) => r.id)]), [['shop', [1, 3]], ['shop', [2]]])
+  const items = [
+    { kind: 'snapshot', service: 'postgres', project: 'p1', created: '1', label: 'old' },
+    { kind: 'snapshot', service: 'postgres', project: 'p1', created: '2', label: 'new' },
+    { kind: 'snapshot', service: 'postgres-17', project: 'p1', label: 'other version' },
+    { kind: 'snapshot', service: 'postgres', project: 'p2', label: 'other project' },
+    { kind: 'saved', service: 'postgres', project: 'p1' },
+  ]
+  assert.deepEqual(snapshotsFor(items, { service: 'postgres', projectId: 'p1' }).map((i) => i.label), ['new', 'old'])
+})
+
+test('custom image variables keep the whole value and reject other text', () => {
+  assert.deepEqual(parseVariables('# note\nA=1\r\n\nURL=http://x/?a=b '), { A: '1', URL: 'http://x/?a=b ' })
+  assert.throws(() => parseVariables('no value'))
+  assert.ok(isSecret('DB_PASSWORD') && isSecret('api_token') && !isSecret('REGION'))
 })

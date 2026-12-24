@@ -15,7 +15,8 @@ class ProjectController {
 
     @PostMapping("/manifest")
     String manifest(@RequestParam MultiValueMap<String,String> params) {
-        return projects.manifest(params.get("spec"),params.getFirst("manifest"));
+        return projects.manifest(params.get("spec"),params.getFirst("manifest"),
+            params.getFirst("custom"),params.getFirst("scrape"));
     }
 
     @PostMapping("/{action}")

@@ -1,11 +1,14 @@
+param([switch]$DropOnly)
 $ErrorActionPreference = 'Stop'
-$cli = Join-Path $PSScriptRoot 'portkit.cmd'
+$cli = if ($IsWindows) { Join-Path $PSScriptRoot 'portkit.cmd' } else { Join-Path $PSScriptRoot 'portkit' }
 $jar = Join-Path $PSScriptRoot 'build/portkit.jar'
 $classes = Join-Path $PSScriptRoot 'build/test-classes'
+$separator = [IO.Path]::PathSeparator
 javac --release 21 -cp $jar -d $classes (Join-Path $PSScriptRoot 'tests/DropTest.java')
 if ($LASTEXITCODE -ne 0) { throw 'Drop test compilation failed' }
-java -cp "$jar;$classes" DropTest | Out-Null
+java -cp "$jar$separator$classes" DropTest | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Drop confirmation checks failed' }
+if ($DropOnly) { return }
 $project = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ("PortKit test " + [guid]::NewGuid()))
 $manifest = Join-Path $project.FullName 'portkit.json'
 $file = Join-Path $project.FullName 'application-portkit.properties'

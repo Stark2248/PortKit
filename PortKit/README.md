@@ -65,9 +65,25 @@ The first run needs access to Docker Hub for any missing images. After health ch
 
 For example, run `portkit up mongodb rabbitmq mailpit` in a new project folder. Open **Connect** in the monitor for each [management console](../README.md#additional-services). For SQL Server Developer, review Microsoft's license and use `portkit up sqlserver --accept-sqlserver-eula` only if you agree. Repeat the flag on each SQL Server `up`. PortKit does not store acceptance in the manifest.
 
+Add a version with `postgres@17`, `mysql@8.0` or `mongodb@7.0`. Use a new project folder to change versions, because each version keeps separate data.
+
 Choose one primary SQL database per project. The pgvector image includes the extension files. Enable the extension in your database with `CREATE EXTENSION IF NOT EXISTS vector;` if needed.
 
 For Oracle Database Free, use a separate existing project folder with `.\portkit.cmd up oracle:1521 --project "C:\work\oracle-app"`. Retrieve the connection details with `.\portkit.cmd kit oracle --project "C:\work\oracle-app"`. Use service name FREEPDB1 and application user PORTKIT. The application password is a fixed local development default. Keep Docker logs private because the Oracle image can print its generated administrative password at startup.
+
+### Custom images
+
+Describe a Docker Hub image in a JSON file and give it a host port. PortKit saves the description in `portkit.json`, so later runs only need `portkit up`.
+
+```json
+{"repository":"nginx","tag":"alpine","containerPort":80,"environment":{"REGION":"eu"},"volumeName":"files","volumePath":"/data"}
+```
+
+```powershell
+.\portkit.cmd up postgres custom:8080 --custom nginx.json --project example
+```
+
+The file may contain passwords. PortKit writes them to `portkit.json` too, so keep both out of version control.
 
 ## Connection kits
 
@@ -92,6 +108,7 @@ Run these from PortKit and replace example with your app directory. Add `--save`
 .\portkit.cmd kit --framework spring-boot-yml --project example
 .\portkit.cmd kit postgres --framework django --project example
 .\portkit.cmd kit --framework express --project example
+.\portkit.cmd kit --framework dotnet --project example
 ```
 
 | Target | Generated file | How to use it |
@@ -99,9 +116,39 @@ Run these from PortKit and replace example with your app directory. Add `--save`
 | Spring Boot YAML | application-portkit.yml | Use this or the properties file and activate the portkit profile. Multi-service projects use one spring section. |
 | Spring Boot 3.x | application-portkit.properties | Add missing Maven dependencies from the comments to pom.xml. Launch from the project root with the application argument `--spring.profiles.active=portkit`. |
 | Django 5.x | portkit_settings.py | Run the pip command in the comments. Merge the settings into your local settings module, preserving any additional database or cache aliases. Kafka clients use the custom KAFKA_CONFIG dictionary. |
+| SQLAlchemy | portkit_config.py | Import the URLs in your application. Install the drivers named in the comments. |
+| Prisma | .env.portkit | Load it before Prisma starts. The name matches the environment kit, so a project can hold only one of them. |
+| Go | portkit.go | Copy it into your package. The comments name the driver modules. |
+| .NET | appsettings.PortKit.json | Add it with `AddJsonFile`. It contains connection strings and settings. |
 | Express / Node.js | portkit-clients.mjs | Run the npm command in the comments. Import the module from your server using the appropriate relative path. Available exports depend on the selected services and can include pool, redis and kafka. |
 
 These files are for apps running on the host. They contain local credentials. Add generated filenames to your project's .gitignore. PortKit neither installs app packages nor edits your existing source files.
+
+## Check, script and copy
+
+```powershell
+.\portkit.cmd doctor
+.\portkit.cmd list --json
+.\portkit.cmd status --json --project demo
+.\portkit.cmd logs postgres -f --project demo
+.\portkit.cmd export --save --project demo
+```
+
+`doctor` checks Docker, Compose, Linux containers, the monitor and its port, versions and disk space. It exits with code 1 if a check fails. `export` writes `compose.portkit.yml` with public images only, for a teammate or a CI job without PortKit. Its data starts empty.
+
+An installed `portkit` starts the monitor when it is not running. A copy built from source does not.
+
+## Snapshots and seed files
+
+```powershell
+.\portkit.cmd seed postgres schema.sql --project demo
+.\portkit.cmd snapshot postgres before-migration --project demo
+.\portkit.cmd snapshots postgres --project demo
+.\portkit.cmd restore postgres before-migration --project demo
+.\portkit.cmd reset postgres --project demo
+```
+
+`restore` and `reset` permanently replace the current data. Type the displayed port to confirm. Any other answer cancels.
 
 ## Manage services
 

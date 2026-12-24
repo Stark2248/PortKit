@@ -2,6 +2,7 @@ package local.portkit.service;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import local.portkit.integration.DockerClient;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.net.*;
@@ -15,9 +16,15 @@ public class KafkaUiService {
     private final ServerService servers;
     private final DockerClient docker;
 
-    KafkaUiService(ServerService servers,DockerClient docker) {
+    private final ConsolePorts ports;
+
+    @Autowired KafkaUiService(ServerService servers,DockerClient docker,ConsolePorts ports) {
         this.servers=servers;
         this.docker=docker;
+        this.ports=ports;
+    }
+    KafkaUiService(ServerService servers,DockerClient docker) {
+        this(servers,docker,new ConsolePorts(new com.fasterxml.jackson.databind.ObjectMapper(),null));
     }
 
     public record Status(String state,String url) {}
@@ -79,9 +86,12 @@ public class KafkaUiService {
             container=find(docker,id);
             if(container.isEmpty()) {
                 String network=DockerClient.project(row.get("dir").asText())+"_default";
+                String dir=row.get("dir").asText();
+                ports.release(dir);
+                String publish="127.0.0.1:"+ports.port(dir,"kafka-8080")+":8080";
                 container=docker.call("run","--detach","--rm","--pull","never","--name",name(id),
                     "--label",LABEL+id,"--label","io.portkit.kafka-ui-mode=write",
-                    "--network",network,"--publish","127.0.0.1::8080",
+                    "--network",network,"--publish",publish,
                     "--env","KAFKA_CLUSTERS_0_NAME=PortKit-"+row.get("port").asText(),
                     "--env","KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:29092",
                     "--env","KAFKA_CLUSTERS_0_READONLY=false","--env","DYNAMIC_CONFIG_ENABLED=false",IMAGE);

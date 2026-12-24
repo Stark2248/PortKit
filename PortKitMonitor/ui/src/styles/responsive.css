@@ -1,4 +1,4 @@
-@media (max-width: 1110px) {
+@media (max-width: 1200px) {
   .columns {
     display: none;
   }
@@ -59,7 +59,6 @@
     grid-template-columns: repeat(6, 1fr);
   }
   .actions button { grid-column: span 2; }
-  .actions button:nth-child(-n+2) { grid-column: span 3; }
 }
 @media (max-width: 620px) {
   nav {

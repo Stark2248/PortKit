@@ -20,7 +20,7 @@ Use `sh start-monitor.sh --no-browser` on a headless machine. Open http://127.0.
 
 On Windows, double-click **Start PortKit Monitor.cmd**. It starts the packaged monitor in the background and opens the dashboard in your default browser. If the monitor is running, the launcher reuses it. To skip opening the browser, run `& '.\Start PortKit Monitor.cmd' --no-browser` from PowerShell. Check monitor.log for startup errors.
 
-Select **Exit Monitor** in the dashboard header and confirm to shut down the backend. Closing a browser tab alone leaves the monitor running. Exiting clears auto-stop timers and makes the CLI unavailable until restart. Docker containers keep their current state.
+Select **Exit Monitor** in the dashboard header and confirm to shut down the backend. Closing a browser tab alone leaves the monitor running. Exiting pauses auto-stop and makes the CLI unavailable until restart. Docker containers keep their current state.
 
 For a foreground session, run from PortKitMonitor in PowerShell.
 
@@ -99,6 +99,6 @@ Stop disconnects clients and retains the container and volumes. Start reuses tha
 
 Drop removes only the selected container and releases its port. Check the project and port in the popup before confirming. Docker keeps the named data volume by default. To erase it permanently, select the deletion checkbox and type the port. Cancel or Escape closes the popup without making changes. Drop leaves portkit.json unchanged, so the next project-wide up can recreate the service. Remove its entry from a multi-service manifest if it should stay removed.
 
-Auto-stop is opt-in per container, cleared on stop or monitor restart. The browser can close. The monitor must keep running. One hour begins when monitoring a healthy service. Received bytes on eth interfaces or an established TCP connection to the service port reset the timer. This is a proxy for network use. Pools or unrelated traffic can prevent stopping. Internal jobs without clients may still be interrupted. Leave auto-stop off for those workloads. Linux network metrics are read with docker exec cat. Unavailable readings, failed checks, container restarts and gaps over 90 seconds reset the countdown.
+Auto-stop is opt-in per server. Choose 30 minutes, 1 hour, 4 hours or 8 hours. PortKit remembers the choice, and the countdown starts again after a stop or monitor restart. The browser can close. The monitor must keep running. The interval begins when monitoring a healthy service. Received bytes on eth interfaces or an established TCP connection to the service port reset the timer. This is a proxy for network use. Pools or unrelated traffic can prevent stopping. Internal jobs without clients may still be interrupted. Leave auto-stop off for those workloads. Linux network metrics are read with docker exec cat. Unavailable readings, failed checks, container restarts and gaps over 90 seconds reset the countdown.
 
 Run `mvn.cmd test` for validation, simulated timer, targeting and kit tests. The Java tests run without Docker or Node.js.

@@ -1,0 +1,277 @@
+package local.portkit.service;
+
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.*;
+import local.portkit.integration.DockerClient;
+import local.portkit.integration.DockerMetrics;
+import org.springframework.stereotype.Service;
+import java.io.IOException;
+import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.regex.Pattern;
+
+/** Volume snapshots, restore, reset and the list of data that outlived its server. */
+@Service
+public class SnapshotService {
+    static final String LABEL="io.portkit.snapshot";
+    static final String COPY_IMAGE="alpine:3.21";
+    static final String PART="[a-z][a-z0-9_.-]{0,39}";
+    private static final String STAGE="/to/.portkit-restore";
+    // Copy next to the current files first. The old data is only removed once the copy is complete.
+    static final String RESTORE="set -e; trap 'rm -rf "+STAGE+"' EXIT; rm -rf "+STAGE+"; mkdir "+STAGE+"; cp -a /from/. "+STAGE+"/; "
+        +"find /to -mindepth 1 -maxdepth 1 ! -name .portkit-restore -exec rm -rf {} +; "
+        +"find "+STAGE+" -mindepth 1 -maxdepth 1 -exec mv {} /to/ ';'";
+    static final String RESET="find /to -mindepth 1 -maxdepth 1 -exec rm -rf {} +";
+    private static final Pattern NAME=Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,39}");
+    private static final Pattern VOLUME=Pattern.compile("portkit-snap-[0-9a-f]{12}-[a-z][A-Za-z0-9._-]{1,90}");
+    private final ServerService servers;
+    private final ProjectService projects;
+    private final DockerClient docker;
+    private final DockerMetrics metrics;
+    private final ObjectMapper json;
+    private final VolumePaths paths;
+    Path projectsRoot=ProjectFolders.ROOT;
+
+    SnapshotService(ServerService servers,ProjectService projects,DockerClient docker,DockerMetrics metrics,
+                    ObjectMapper json,VolumePaths paths) {
+        this.servers=servers;
+        this.projects=projects;
+        this.docker=docker;
+        this.metrics=metrics;
+        this.json=json;
+        this.paths=paths;
+    }
+
+    private ObjectNode server(String id) {
+        if(id==null || !id.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid server ID.");
+        var row=servers.list().get(id);
+        if(row==null) throw new IllegalArgumentException("Server no longer exists. Refresh and try again.");
+        return row;
+    }
+
+    private ObjectNode confirmed(String id,String typedPort) {
+        var row=server(id);
+        if(!row.get("port").asText().equals(typedPort))
+            throw new IllegalArgumentException("Type the server port to confirm replacing its current data.");
+        return row;
+    }
+
+    private String image(String id) {
+        return docker.call("inspect","--type","container","--format","{{.Config.Image}}",id).strip();
+    }
+
+    private static String snapshotVolume(ObjectNode row,String name) {
+        if(name==null || !NAME.matcher(name).matches())
+            throw new IllegalArgumentException("Use up to 40 letters, digits, dots, dashes or underscores for a snapshot name.");
+        return "portkit-snap-"+DockerClient.project(row.get("dir").asText()).substring("portkit-".length())
+            +"-"+ServiceCatalog.volumePart(row)+"-"+name;
+    }
+
+    private String helper(String script,String... mounts) {
+        var args=new ArrayList<>(List.of("run","--rm","--pull","never","--network","none"));
+        for(String mount:mounts) { args.add("-v"); args.add(mount); }
+        args.addAll(List.of(COPY_IMAGE,"sh","-c",script));
+        return docker.call(args.toArray(String[]::new));
+    }
+
+    // Measured inside Docker, because its disk is often a virtual machine with its own limit.
+    private void checkSpace(String source) {
+        String[] kib=helper("du -sk /from | cut -f1; df -Pk /from | tail -1 | awk '{print $4}'",source+":/from:ro").strip().split("\\s+");
+        try {
+            long needed=Long.parseLong(kib[0])*11/10+65536,free=Long.parseLong(kib[1]);
+            if(free<needed) throw new IllegalStateException("Docker needs about "+needed/1024+" MiB free for this copy and has "
+                +free/1024+" MiB. Nothing was changed.");
+        } catch(NumberFormatException|ArrayIndexOutOfBoundsException e) {
+            throw new IllegalStateException("Cannot check Docker's free disk space. Nothing was changed.");
+        }
+    }
+
+    private boolean exists(String volume) {
+        return docker.call("volume","ls","-q","--filter","name="+volume).lines().anyMatch(volume::equals);
+    }
+
+    /** Runs work on a stopped server and always starts it again if it was running. */
+    private void whileStopped(ObjectNode row,Runnable work) {
+        String id=row.get("id").asText(),state=row.path("state").asText();
+        boolean running=!Set.of("exited","created").contains(state);
+        if(running) servers.action(id,"stop");
+        RuntimeException failure=null;
+        servers.hold(id);
+        try { work.run(); }
+        catch(RuntimeException e) { failure=e; }
+        finally { servers.release(id); }
+        if(running) try { servers.action(id,"start"); }
+        catch(RuntimeException e) {
+            if(failure==null) throw new IllegalStateException("The data is ready, but the server did not start again. Open its logs.",e);
+            failure.addSuppressed(e);
+        }
+        if(failure!=null) throw failure;
+    }
+
+    public synchronized ArrayNode create(String id,String requestedName) {
+        String name=requestedName==null || requestedName.isBlank()
+            ? "snapshot-"+LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) : requestedName.strip();
+        var row=server(id);
+        String target=snapshotVolume(row,name),source=servers.verifiedVolume(row),image=image(id);
+        if(exists(target)) throw new IllegalArgumentException("A snapshot named "+name+" already exists. Choose another name.");
+        docker.ensureImage(COPY_IMAGE);
+        checkSpace(source);
+        whileStopped(row,()->{
+            // No io.portkit.managed label: snapshots are not a server's live data.
+            docker.call("volume","create","--label",LABEL+"=true",
+                "--label","io.portkit.snapshot-service="+ServiceCatalog.volumePart(row),
+                "--label","io.portkit.snapshot-image="+image,
+                "--label","io.portkit.snapshot-port="+row.get("port").asText(),
+                "--label","io.portkit.snapshot-name="+name,target);
+            try { helper("cp -a /from/. /to/",source+":/from:ro",target+":/to"); }
+            catch(RuntimeException e) {
+                try { docker.call("volume","rm",target); }
+                catch(RuntimeException ignored) { /* Saved data still lists the incomplete copy. */ }
+                throw new IllegalStateException("Could not copy the data. The server's own data is unchanged. "+e.getMessage(),e);
+            }
+        });
+        return inventory();
+    }
+
+    public synchronized ArrayNode restore(String id,String name,String typedPort) {
+        var row=confirmed(id,typedPort);
+        String source=snapshotVolume(row,name);
+        if(!exists(source)) throw new IllegalArgumentException("No snapshot named "+name+" exists for this server.");
+        var labels=snapshotLabels(source);
+        String saved=labels.path("io.portkit.snapshot-image").asText(),current=image(id);
+        if(!ServiceCatalog.volumePart(row).equals(labels.path("io.portkit.snapshot-service").asText()))
+            throw new IllegalStateException("This snapshot belongs to another server. Nothing was changed.");
+        if(!saved.equals(current) && (major(saved).isEmpty() || !major(saved).equals(major(current))))
+            throw new IllegalStateException("This snapshot was made with "+saved+" and the server runs "+current+". Nothing was changed.");
+        String volume=servers.verifiedVolume(row);
+        docker.ensureImage(COPY_IMAGE);
+        checkSpace(source);
+        whileStopped(row,()->helper(RESTORE,source+":/from:ro",volume+":/to"));
+        return inventory();
+    }
+
+    public synchronized ArrayNode reset(String id,String typedPort) {
+        var row=confirmed(id,typedPort);
+        String volume=servers.verifiedVolume(row);
+        docker.ensureImage(COPY_IMAGE);
+        whileStopped(row,()->helper(RESET,volume+":/to"));
+        return inventory();
+    }
+
+    private static String major(String image) {
+        int tag=image.lastIndexOf(':');
+        if(image.contains("@") || tag<=image.lastIndexOf('/')) return "";
+        var number=Pattern.compile("[0-9]+").matcher(image.substring(tag+1));
+        return number.find()?image.substring(0,tag)+":"+number.group():"";
+    }
+
+    private JsonNode inspect(String volume) {
+        try { return json.readTree(docker.call("volume","inspect",volume)).path(0); }
+        catch(IOException e) { throw new IllegalStateException("Cannot inspect the saved data. Nothing was changed.",e); }
+    }
+
+    private boolean unused(String volume) {
+        return docker.call("ps","-aq","--no-trunc","--filter","volume="+volume).isBlank();
+    }
+
+    private static boolean isSnapshot(String name,JsonNode info) {
+        return VOLUME.matcher(name).matches() && name.equals(info.path("Name").asText())
+            && "true".equals(info.path("Labels").path(LABEL).asText())
+            && info.path("Labels").path("io.portkit.snapshot-service").asText().matches(PART);
+    }
+
+    private static boolean isSaved(String name,JsonNode info) {
+        var labels=info.path("Labels");
+        String project=labels.path("com.docker.compose.project").asText(),part=labels.path("com.docker.compose.volume").asText();
+        return name.equals(info.path("Name").asText()) && "true".equals(labels.path("io.portkit.managed").asText())
+            && project.matches("portkit-[0-9a-f]{12}") && name.equals(project+"_"+part)
+            && (ServiceCatalog.isDataVolume(part) || "true".equals(labels.path("io.portkit.custom-volume").asText()));
+    }
+
+    private JsonNode snapshotLabels(String volume) {
+        var info=inspect(volume);
+        if(!isSnapshot(volume,info)) throw new IllegalStateException("Cannot verify this snapshot. Nothing was changed.");
+        return info.path("Labels");
+    }
+
+    /** Permanently deletes one snapshot, or data that no container uses any more. */
+    public synchronized ArrayNode delete(String volume,String typedName) {
+        if(volume==null || !volume.matches("portkit-[A-Za-z0-9._-]{1,110}")) throw new IllegalArgumentException("Unknown saved data.");
+        var info=inspect(volume);
+        boolean snapshot=isSnapshot(volume,info);
+        if(!snapshot && !isSaved(volume,info)) throw new IllegalStateException("Cannot verify this data. Nothing was deleted.");
+        String expected=info.path("Labels").path(snapshot?"io.portkit.snapshot-name":"com.docker.compose.volume").asText();
+        if(!expected.equals(typedName)) throw new IllegalArgumentException("Type "+expected+" to confirm permanent deletion.");
+        if(!unused(volume)) throw new IllegalStateException("A container still uses this data. Drop that server first.");
+        docker.call("volume","rm",volume);
+        if(!snapshot) releaseFolder(info.path("Labels"));
+        return inventory();
+    }
+
+    // Frees the port that a dashboard folder reserved for the data that is now gone.
+    private void releaseFolder(JsonNode labels) {
+        String dir=paths.path(labels.path("com.docker.compose.project").asText()),part=labels.path("com.docker.compose.volume").asText();
+        if(dir.isEmpty()) return;
+        String folder=Path.of(dir).getFileName().toString(),port=folder.substring(folder.lastIndexOf('-')+1);
+        for(var type:ServiceCatalog.SERVICES) {
+            if(part.equals(type.id())) ProjectFolders.cleanup(projectsRoot,Path.of(dir),json,type.id(),port);
+            else if(ServiceCatalog.volumeParts(type.id()).contains(part))
+                ProjectFolders.cleanup(projectsRoot,Path.of(dir),json,type.id()+"@"+part.substring(type.id().length()+1),port);
+        }
+    }
+
+    public synchronized ArrayNode recreate(String volume) {
+        var info=inspect(volume);
+        if(!isSaved(volume,info) || !unused(volume)) throw new IllegalStateException("This data already has a server or cannot be verified.");
+        String dir=paths.path(info.path("Labels").path("com.docker.compose.project").asText());
+        if(dir.isEmpty()) throw new IllegalStateException("PortKit does not know the project folder for this data. Run portkit up in that folder.");
+        projects.recreate(dir);
+        return inventory();
+    }
+
+    /** Snapshots and detached data volumes, with sizes and creation dates. */
+    public ArrayNode inventory() {
+        var result=json.createArrayNode();
+        Map<String,Double> sizes=Map.of();
+        try { sizes=metrics.storage(Set.of()).volumes(); }
+        catch(IOException|IllegalStateException ignored) { /* Sizes are optional. */ }
+        var names=new LinkedHashSet<String>();
+        for(String label:List.of(LABEL,"io.portkit.managed"))
+            names.addAll(docker.call("volume","ls","-q","--filter","label="+label+"=true").lines().toList());
+        for(String name:names) {
+            var info=inspect(name);
+            var labels=info.path("Labels");
+            boolean snapshot=isSnapshot(name,info);
+            // Volumes with a server, running or stopped, already have a dashboard row.
+            if(!snapshot && (!isSaved(name,info) || !unused(name))) continue;
+            var item=result.addObject().put("name",name).put("kind",snapshot?"snapshot":"saved")
+                .put("created",info.path("CreatedAt").asText(""));
+            if(sizes.containsKey(name)) item.put("size",sizes.get(name));
+            if(snapshot) item.put("service",labels.path("io.portkit.snapshot-service").asText())
+                .put("label",labels.path("io.portkit.snapshot-name").asText())
+                .put("project","portkit-"+name.substring("portkit-snap-".length(),"portkit-snap-".length()+12))
+                .put("image",labels.path("io.portkit.snapshot-image").asText())
+                .put("port",labels.path("io.portkit.snapshot-port").asText());
+            else {
+                String project=labels.path("com.docker.compose.project").asText(),dir=paths.path(project);
+                item.put("service",labels.path("com.docker.compose.volume").asText())
+                    .put("label",labels.path("com.docker.compose.volume").asText()).put("project",project).put("dir",dir)
+                    .put("recreate",!dir.isEmpty() && Files.isRegularFile(Path.of(dir).resolve("portkit.json"),LinkOption.NOFOLLOW_LINKS));
+            }
+        }
+        return result;
+    }
+
+    /** The snapshot names of one server, for the CLI. */
+    public String names(String id) {
+        var row=server(id);
+        String project=DockerClient.project(row.get("dir").asText()),part=ServiceCatalog.volumePart(row);
+        var text=new StringBuilder();
+        for(var item:inventory()) if("snapshot".equals(item.path("kind").asText()) && project.equals(item.path("project").asText())
+            && part.equals(item.path("service").asText()))
+            text.append(item.path("label").asText()).append("  ").append(item.path("created").asText()).append('\n');
+        return text.isEmpty()?"No snapshots for this server.":text.toString().stripTrailing();
+    }
+}

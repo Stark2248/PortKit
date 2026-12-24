@@ -46,17 +46,17 @@ The 16 managed service IDs come from [ServiceCatalog](PortKitMonitor/src/main/ja
 | Search, storage, identity, and AWS emulation | `elasticsearch`, `minio`, `keycloak`, `localstack` |
 | Monitoring | `prometheus`, `grafana` |
 
-Connection kits cover Spring Boot properties and YAML, Django, Express.js, and environment files. Local credentials are development defaults. SQL Server Developer needs explicit license acceptance and a Linux x86-64 Docker engine. Its earlier live startup test was blocked by an interrupted registry download.
+`service@version` selects another version of `postgres`, `mysql` or `mongodb`. Its volume is `<project>_<service>-<version>`; the default version keeps the plain name so that older projects still work. Connection kits cover Spring Boot properties and YAML, Django, Express.js, SQLAlchemy, Prisma, Go, .NET, and environment files. [Kits](PortKitMonitor/src/main/java/local/portkit/service/Kits.java) generates the last four from the environment file. Local credentials are development defaults. SQL Server Developer needs explicit license acceptance and a Linux x86-64 Docker engine. Its earlier live startup test was blocked by an interrupted registry download.
 
 Kafka and Redis bundle their respective UIs in the same container. Mongo Express, phpMyAdmin, and Kibana use companion containers grouped under the parent dashboard row. LocalStack lists S3, SQS, SNS, and DynamoDB resources in `us-east-1`. See [the service guide](README.md#additional-services) for ports and console access.
 
 ### Custom Docker Hub image
 
-**New server → Search Docker Hub** calls `POST /api/images/search`. Search is also available through `portkit search nginx --official`. Only the dashboard currently offers **Run custom image**. It sends the repository, tag, container TCP port, optional host port, and confirmation to `POST /api/images/start`.
+**New server → Search Docker Hub** calls `POST /api/images/search`. Search is also available through `portkit search nginx --official`. **Run custom image** in the dashboard sends the repository, tag, container TCP port, optional host port, and confirmation to `POST /api/images/start`.
 
 [CustomImage.java](PortKitMonitor/src/main/java/local/portkit/service/CustomImage.java) builds a single-service Compose configuration. For example, `nginx:alpine` can map localhost port 8080 to container port 80. A temporary working directory gives each instance a distinct Compose project identity. Docker metadata supplies the dashboard row after a monitor restart.
 
-Custom images use their default command. PortKit exposes one TCP port and provides a generic environment file. The form has no custom environment variables, mounts, managed persistent volume, or auto-stop. A running container may still be waiting for the application to listen. Inspect **Logs** if a connection fails.
+Custom images can have environment variables, one named volume, and a command. The volume carries the `io.portkit.custom-volume` label. A `portkit.json` can hold one custom image next to managed services. PortKit exposes one TCP port and provides a generic environment file. Custom images have no host mounts or auto-stop. A running container may still be waiting for the application to listen. Inspect **Logs** if a connection fails.
 
 Both paths share the provisioning lock and report download and extraction progress through `GET /api/servers/progress?operation=<uuid>`. Cached tags are reused. Some known images have pinned registry fallbacks. Uncatalogued Docker Hub tags can retry a transient download failure once at the original registry.
 
@@ -67,7 +67,8 @@ Both paths share the provisioning lock and report download and extraction progre
 | Dashboard projects | Built-in services write `projects/<service>-<port>/portkit.json` under the monitor working directory. A manifest records intent, including after failed startup. |
 | CLI projects | The CLI writes `portkit.json` in the current directory or `--project` directory. A project can group services with one primary SQL database. Its resolved path determines Compose identity. Moving it can select different volumes. |
 | Inventory | [ServerService](PortKitMonitor/src/main/java/local/portkit/service/ServerService.java) checks Docker labels, project identity, container IDs, and loopback bindings. The backend polls every 15 seconds and the open dashboard requests rows every 6 seconds. |
-| Timers and logs | Auto-stop is opt-in for managed services. Open connections or incoming traffic reset the one-hour timer. Monitor restart clears timers. `POST /api/servers/{id}/logs` streams newline-delimited JSON. |
+| Timers and logs | Auto-stop is opt-in for managed services. Open connections or incoming traffic reset the timer (30, 60, 240 or 480 minutes). `portkit-autostop.json` keeps the choice across monitor restarts and the countdown starts again. `POST /api/servers/{id}/logs` streams newline-delimited JSON. |
+| Snapshots and saved data | [SnapshotService](PortKitMonitor/src/main/java/local/portkit/service/SnapshotService.java) copies volumes to `portkit-snap-*` volumes with a helper container that has no network. Restore copies into the existing volume before it removes old files, because Docker cannot remove a volume that a container references. `portkit-volumes.json` maps a Compose project to its folder and `portkit-console-ports.json` keeps console ports stable. |
 | Persistent data | Managed services use Docker named volumes. Drop keeps the volume by default. Permanent deletion requires matching the port and verifying the volume. Custom drop loses the writable container layer. Image-created volumes may remain detached. |
 
 Closing the browser leaves the monitor running. **Exit Monitor** stops the backend and CLI access while Docker containers retain their state. Installed data directories are `%LOCALAPPDATA%\PortKit\Data` on Windows, `~/Library/Application Support/PortKit/Data` on macOS, and `~/.local/share/PortKit/Data` on Linux.

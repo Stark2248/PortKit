@@ -35,7 +35,7 @@ export default function DropDialog({ row, name, close, onDrop }) {
         servers will stay as they are.
       </p>
       <fieldset disabled={pending}>
-        {row.service === 'custom' ? (
+        {row.service === 'custom' && !row.volume ? (
           <p>Files in this container will be lost. PortKit has no managed data volume for this image. Docker volumes created by the image will remain detached.</p>
         ) : <>
         <label className="erase">

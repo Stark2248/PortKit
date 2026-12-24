@@ -23,18 +23,187 @@ public final class PortKit {
     }
 
     private HttpResponse<String> send(String path,String type,String body) throws InterruptedException {
-        var request=HttpRequest.newBuilder(URI.create(ORIGIN+"/api/"+path))
-            .timeout(Duration.ofMinutes(path.equals("project/up") ? 165 : 8))
-            .header("Content-Type",type)
-            .header("Origin",ORIGIN).header("X-PortKit","monitor")
-            .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return send(path,type,HttpRequest.BodyPublishers.ofString(body),path.equals("project/up") ? 165 : 8);
+    }
+
+    private static HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create(ORIGIN+"/api/"+path)).header("Origin",ORIGIN).header("X-PortKit","monitor");
+    }
+
+    private HttpResponse<String> send(String path,String type,HttpRequest.BodyPublisher body,int minutes) throws InterruptedException {
+        return exchange(request(path).timeout(Duration.ofMinutes(minutes)).header("Content-Type",type).POST(body).build());
+    }
+
+    private String get(String path) throws InterruptedException {
+        return exchange(request(path).timeout(Duration.ofMinutes(3)).GET().build()).body();
+    }
+
+    private HttpResponse<String> exchange(HttpRequest request) throws InterruptedException {
         try {
             var response=client.send(request,HttpResponse.BodyHandlers.ofString(UTF_8));
-            if(response.statusCode()!=200) throw new IllegalStateException(response.body());
+            if(response.statusCode()!=200) throw new IllegalStateException(message(response.body()));
             return response;
+        } catch(ConnectException|HttpConnectTimeoutException ex) {
+            throw new IllegalStateException("Cannot reach PortKit Monitor at "+ORIGIN+". Start the monitor and retry, or run portkit doctor.",ex);
         } catch(IOException ex) {
-            throw new IllegalStateException("Cannot reach PortKit Monitor at "+ORIGIN+". Start the Spring Boot backend and retry.",ex);
+            throw new IllegalStateException("PortKit Monitor closed the connection. Check the dashboard before you retry.",ex);
         }
+    }
+
+    // JSON endpoints wrap their message. Text endpoints send it as it is.
+    static String message(String body) {
+        var match=java.util.regex.Pattern.compile("^\\{\"error\":\"((?:[^\"\\\\]|\\\\.)*)\"\\}$").matcher(body.strip());
+        return match.matches()?match.group(1).replace("\\n","\n").replace("\\\"","\"").replace("\\\\","\\"):body;
+    }
+
+    static String quote(String value) {
+        var text=new StringBuilder("\"");
+        for(char c:value.toCharArray()) {
+            if(c=='"' || c=='\\') text.append('\\').append(c);
+            else if(c<32) text.append(String.format("\\u%04x",(int)c));
+            else text.append(c);
+        }
+        return text.append('"').toString();
+    }
+
+    private boolean monitorReady() throws InterruptedException {
+        try { return get("monitor/status").equals("portkit-monitor"); }
+        catch(IllegalStateException e) { return false; }
+    }
+
+    /** Installed copies keep the monitor next to the private Java runtime that runs this CLI. */
+    static Path installation(Path javaHome) {
+        Path dir=javaHome.toAbsolutePath().normalize();
+        for(int i=0;i<5 && dir!=null;i++,dir=dir.getParent())
+            if(Files.isRegularFile(dir.resolve("target/monitor-1.0.jar"))) return dir;
+        return null;
+    }
+
+    // An installed base from an earlier release starts this updated CLI from Data/releases/BASE/SLOT without naming Data.
+    private static String dataFolder() {
+        try {
+            Path slot=Path.of(PortKit.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getParent();
+            Path releases=slot.getParent().getParent();
+            return releases.getFileName().toString().equals("releases")?releases.getParent().toString():null;
+        } catch(URISyntaxException|RuntimeException e) { return null; }
+    }
+
+    private void ensureMonitor() throws IOException,InterruptedException {
+        if(monitorReady()) return;
+        Path app=installation(Path.of(System.getProperty("java.home")));
+        String data=System.getProperty("portkit.data.dir",System.getProperty("portkit.data"));
+        if(data==null) data=dataFolder();
+        if(app==null || data==null) return;
+        System.err.println("Starting PortKit Monitor...");
+        var command=new ArrayList<>(List.of(java(),"-Dportkit.data="+Path.of(data).toAbsolutePath().normalize(),
+            "-jar",app.resolve("target/monitor-1.0.jar").toString(),"--launch","--no-browser"));
+        // Like monitor.sh: survive a closed terminal and find Docker in its usual folders.
+        if(!System.getProperty("os.name").startsWith("Windows")) command.addAll(0,List.of("sh","-c",
+            "trap '' HUP; PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.docker/bin:/Applications/Docker.app/Contents/Resources/bin\"; export PATH; exec \"$@\"","sh"));
+        var process=new ProcessBuilder(command).directory(app.toFile())
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        if(process.waitFor()!=0 || !monitorReady())
+            throw new IllegalStateException("PortKit Monitor did not start. Run portkit doctor for details.");
+    }
+
+    private static String java() {
+        return Path.of(System.getProperty("java.home"),"bin",
+            System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString();
+    }
+
+    private record Check(String name,boolean ok,String detail) {}
+
+    /** Returns the command's output, or null when it is missing, fails or hangs. */
+    private static String probe(String... command) throws InterruptedException {
+        Process process=null;
+        try {
+            process=new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            process.getOutputStream().close();
+            if(!process.waitFor(15,java.util.concurrent.TimeUnit.SECONDS) || process.exitValue()!=0) return null;
+            return new String(process.getInputStream().readAllBytes(),UTF_8).strip();
+        } catch(IOException e) { return null; }
+        finally { if(process!=null && process.isAlive()) process.destroyForcibly(); }
+    }
+
+    private boolean doctor(boolean json) throws InterruptedException {
+        var checks=new ArrayList<Check>();
+        String client=probe("docker","--version"),engine=client==null?null:probe("docker","version","--format","{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}");
+        String compose=client==null?null:probe("docker","compose","version","--short");
+        checks.add(new Check("Docker CLI",client!=null,client!=null?client:"Not found. Install Docker and open a new terminal."));
+        checks.add(new Check("Docker engine",engine!=null,engine!=null?engine:"Not reachable. Start Docker and check docker info."));
+        if(engine!=null) checks.add(new Check("Linux containers",engine.contains(" linux/"),engine.contains(" linux/")?"Yes":"Switch Docker to Linux containers."));
+        boolean v2=compose!=null && compose.replaceFirst("^v","").matches("([2-9]|[1-9][0-9]+)[.].*");
+        checks.add(new Check("Docker Compose",v2,v2?compose:"Install Docker Compose v2."));
+        boolean ready=monitorReady(),free=false;
+        if(!ready) try(var socket=new ServerSocket()) {
+            socket.bind(new InetSocketAddress("127.0.0.1",4781));
+            free=true;
+        } catch(IOException ignored) { /* Another program holds the port. */ }
+        String version="";
+        if(ready) try { version=get("updates/version"); } catch(IllegalStateException ignored) { /* Older monitor. */ }
+        checks.add(new Check("PortKit Monitor",ready,ready?"Running on 127.0.0.1:4781":
+            free?"Not running. Start PortKit Monitor.":"Port 4781 is used by another program."));
+        String own=System.getProperty("portkit.version","1.2.2");
+        checks.add(new Check("Version",version.isEmpty() || version.equals(own),"CLI "+own+(version.isEmpty()?"":", monitor "+version)));
+        try {
+            // Docker Desktop has its own disk. Snapshots check that one before copying.
+            long gib=Files.getFileStore(Path.of(System.getProperty("user.home"))).getUsableSpace()>>30;
+            checks.add(new Check("Disk space",gib>=5,gib+" GiB free on this computer"+(gib>=5?"":". Images need several GiB.")));
+        } catch(IOException e) { checks.add(new Check("Disk space",false,"Cannot read free space.")); }
+        boolean ok=checks.stream().allMatch(Check::ok);
+        if(json) System.out.println("{\"ok\":"+ok+",\"checks\":["+String.join(",",checks.stream()
+            .map(c->"{\"name\":"+quote(c.name)+",\"ok\":"+c.ok+",\"detail\":"+quote(c.detail)+"}").toList())+"]}");
+        else for(var c:checks) System.out.printf("%-5s %-17s %s%n",c.ok?"ok":"FAIL",c.name,c.detail);
+        return ok;
+    }
+
+    private String serverId(List<String> fields) throws InterruptedException {
+        String id=post("drop-preview",fields).headers().firstValue("X-PortKit-Id").orElse("");
+        if(!id.matches("[0-9a-f]{64}")) throw new IllegalStateException("Cannot verify the selected server.");
+        return id;
+    }
+
+    private void logs(String id,boolean follow) throws IOException,InterruptedException {
+        var request=request("servers/"+id+"/logs/text?follow="+follow).POST(HttpRequest.BodyPublishers.noBody()).build();
+        var response=client.send(request,HttpResponse.BodyHandlers.ofInputStream());
+        try(var reader=new BufferedReader(new InputStreamReader(response.body(),UTF_8))) {
+            if(response.statusCode()!=200) throw new IllegalStateException(reader.readLine());
+            // NUL bytes only tell the monitor that this terminal is still open.
+            for(String line;(line=reader.readLine())!=null;) {
+                line=line.replace("\0","");
+                if(!line.isEmpty()) System.out.println(line);
+            }
+        }
+    }
+
+    static boolean confirmReplace(BufferedReader input,String action,String port) throws IOException {
+        return port.equals(ask(input,action+" This cannot be undone. Type "+port+" to confirm:"));
+    }
+
+    private void data(String action,Path dir,String service,String name,List<String> fields) throws IOException,InterruptedException {
+        var preview=post("drop-preview",fields);
+        String id=preview.headers().firstValue("X-PortKit-Id").orElse(""),port=preview.headers().firstValue("X-PortKit-Port").orElse("");
+        if(!id.matches("[0-9a-f]{64}") || !port.matches("[0-9]{1,5}")) throw new IllegalStateException("Cannot verify the selected server.");
+        String type="application/json",path="servers/"+id+"/";
+        if(action.equals("snapshots")) {
+            System.out.println(get(path+"snapshots/text"));
+            return;
+        }
+        if(action.equals("snapshot")) {
+            send(path+"snapshots",type,HttpRequest.BodyPublishers.ofString("{\"name\":"+quote(name)+"}"),30);
+            System.out.println("Saved a snapshot of "+service+". List it with portkit snapshots "+service+".");
+            return;
+        }
+        System.out.printf("Project  %s%nServer   %s on 127.0.0.1:%s (%s)%n",dir,service,port,preview.body());
+        boolean restore=action.equals("restore");
+        var input=new BufferedReader(new InputStreamReader(System.in,UTF_8));
+        if(!confirmReplace(input,restore?"Replace all current data with snapshot "+name+"?":"Delete all current data and start empty?",port)) {
+            System.out.println("Cancelled. Nothing was changed.");
+            return;
+        }
+        send(path+action,type,HttpRequest.BodyPublishers.ofString("{\"confirmed\":true,\"typedPort\":"+quote(port)
+            +(restore?",\"snapshot\":"+quote(name):"")+"}"),30);
+        System.out.println(restore?"Restored "+service+" from "+name+".":"Reset "+service+". It starts with an empty data volume.");
     }
 
     private static String ask(BufferedReader input,String prompt) throws IOException {
@@ -108,37 +277,69 @@ public final class PortKit {
         if(args.isEmpty() || args.getFirst().equals("--help")) {
             System.out.println("""
                 portkit version
+                portkit doctor [--json]          Check Docker, Compose, the monitor and disk space
+                portkit list [--json]            Show the servers of every project
                 portkit search NAME [--official]
                 portkit up [postgres:5433 kafka redis]
                 Omit a port to pick an available one for a new project. Use service:port to pin it.
+                Choose a version with postgres@17, mysql@8.0 or mongodb@7.0.
+                Add custom with --custom FILE, or --scrape 127.0.0.1:PORT for Prometheus.
                 SQL Server Developer requires --accept-sqlserver-eula after reviewing https://aka.ms/useterms
                 portkit start SERVICE | stop SERVICE
                 portkit drop SERVICE  (interactive, keeps data by default)
-                portkit status | logs | config | down
-                portkit kit [SERVICE] [--framework spring-boot|spring-boot-yml|django|express|env] [--save]
-                Add --project DIR to any command. Requires PortKit Monitor on 127.0.0.1:4781.""");
+                portkit status [--json] | config | down
+                portkit logs [SERVICE [-f]]
+                portkit snapshot SERVICE [NAME] | snapshots SERVICE
+                portkit restore SERVICE NAME | reset SERVICE  (interactive, replaces data)
+                portkit seed SERVICE FILE
+                portkit kit [SERVICE] [--framework NAME] [--save]
+                Frameworks: spring-boot, spring-boot-yml, django, express, env, sqlalchemy, prisma, go, dotnet
+                portkit export [--save]          Write a Compose file that works without PortKit
+                Add --project DIR to any project command. Requires PortKit Monitor on 127.0.0.1:4781.""");
             return;
         }
         String action=args.removeFirst();
+        if(action.equals("doctor")) {
+            boolean json=args.remove("--json");
+            if(!args.isEmpty()) throw new IllegalArgumentException("Use portkit doctor [--json]");
+            if(!doctor(json)) System.exit(1);
+            return;
+        }
+        if(action.equals("list")) {
+            boolean json=args.remove("--json");
+            if(!args.isEmpty()) throw new IllegalArgumentException("Use portkit list [--json]");
+            ensureMonitor();
+            System.out.println(json?send("refresh","application/json","{}").body():get("servers/text"));
+            return;
+        }
         if(action.equals("search")) {
             boolean official=args.remove("--official");
             if(args.size()!=1) throw new IllegalArgumentException("Use portkit search NAME [--official]");
+            ensureMonitor();
             System.out.println(send("images/search/text","application/x-www-form-urlencoded; charset=UTF-8",
                 param("query",args.getFirst())+"&officialOnly="+official).body());
             return;
         }
-        if(!Set.of("up","start","stop","drop","status","logs","config","down","kit").contains(action))
+        if(!Set.of("up","start","stop","drop","status","logs","config","down","kit","export",
+            "snapshot","snapshots","restore","reset","seed").contains(action))
             throw new IllegalArgumentException("Unknown command. Run portkit --help.");
         Path dir=Path.of(option(args,"--project",".")).toRealPath();
         if(!Files.isDirectory(dir)) throw new IOException("Choose a project directory.");
         Path file=dir.resolve("portkit.json");
         var fields=new ArrayList<String>();
         if(action.equals("up") && args.remove("--accept-sqlserver-eula")) fields.add(param("acceptSqlServerEula","true"));
+        String custom=option(args,"--custom",null),scrape=option(args,"--scrape",null);
+        if((custom!=null || scrape!=null) && !action.equals("up")) throw new IllegalArgumentException("Use --custom and --scrape with portkit up.");
         String manifest=Files.exists(file)?Files.readString(file):null;
+        if((custom!=null || scrape!=null) && (manifest!=null || args.isEmpty()))
+            throw new IllegalArgumentException("Use --custom and --scrape with service names in a new project. Edit portkit.json to change them.");
+        ensureMonitor();
         if(action.equals("up") && !args.isEmpty()) {
             var specs=new ArrayList<String>();
             for(String arg:args) specs.add(param("spec",arg));
             if(manifest!=null) specs.add(param("manifest",manifest));
+            if(custom!=null) specs.add(param("custom",Files.readString(Path.of(custom))));
+            if(scrape!=null) specs.add(param("scrape",scrape));
             String validated=post("manifest",specs).body();
             if(manifest==null) Files.writeString(file,validated+"\n",StandardOpenOption.CREATE_NEW);
             manifest=validated;
@@ -152,6 +353,30 @@ public final class PortKit {
             save=args.remove("--save");
             fields.add(param("framework",option(args,"--framework","env")));
             if(!args.isEmpty()) fields.add(param("service",args.removeFirst()));
+        } else if(action.equals("export")) save=args.remove("--save");
+        else if(action.equals("status") && args.remove("--json")) {
+            if(!args.isEmpty()) throw new IllegalArgumentException("Unexpected argument: "+args.getFirst());
+            System.out.println(get("servers/project?"+param("dir",dir.toString())));
+            return;
+        } else if(action.equals("logs") && !args.isEmpty()) {
+            boolean follow=args.remove("-f") | args.remove("--follow");
+            if(args.size()!=1) throw new IllegalArgumentException("Use portkit logs SERVICE [-f]");
+            fields.add(param("service",args.removeFirst()));
+            logs(serverId(fields),follow);
+            return;
+        } else if(Set.of("snapshot","snapshots","restore","reset","seed").contains(action)) {
+            int most=action.equals("snapshots") || action.equals("reset")?1:2,least=action.equals("restore") || action.equals("seed")?2:1;
+            if(args.size()<least || args.size()>most) throw new IllegalArgumentException("Run portkit --help to see how to use "+action+".");
+            String service=args.removeFirst(),name=args.isEmpty()?"":args.removeFirst();
+            fields.add(param("service",service));
+            if(!action.equals("seed")) data(action,dir,service,name,fields);
+            else {
+                Path script=Path.of(name);
+                if(!Files.isRegularFile(script)) throw new IOException("Cannot find the seed file "+name+".");
+                send("servers/"+serverId(fields)+"/seed","application/octet-stream",HttpRequest.BodyPublishers.ofFile(script),35);
+                System.out.println("Loaded "+script.getFileName()+" into "+service+".");
+            }
+            return;
         } else if(action.equals("start") || action.equals("stop") || action.equals("drop")) {
             if(args.size()!=1) throw new IllegalArgumentException("Specify one configured service.");
             String service=args.removeFirst();
@@ -176,8 +401,7 @@ public final class PortKit {
                 if(Files.exists(active)) {
                     String slot=Files.readString(active).strip();
                     if(!slot.matches("[0-9]+[.][0-9]+[.][0-9]+-[0-9]+")) throw new IOException("Invalid update slot");
-                    var cmd=new ArrayList<>(List.of(Path.of(System.getProperty("java.home"),"bin",
-                        System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),
+                    var cmd=new ArrayList<>(List.of(java(),"-Dportkit.data.dir="+data,
                         "-Dportkit.version="+slot.split("-")[0],"-jar",root.resolve(slot).resolve("portkit.jar").toString()));
                     cmd.addAll(List.of(args));
                     System.exit(new ProcessBuilder(cmd).inheritIO().start().waitFor());

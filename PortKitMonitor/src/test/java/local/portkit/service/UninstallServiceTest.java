@@ -41,4 +41,18 @@ class UninstallServiceTest {
         assertThrows(IllegalStateException.class,cleanup::preview);
         verify(docker,never()).call("volume","rm",volume);
     }
+    @Test void versionedAndCustomVolumesNeverBlockCleanup() {
+        for(String part:java.util.List.of("mysql-8.0","files")) {
+            String name="portkit-0123456789ab_"+part;
+            when(docker.call("volume","ls","-q","--filter","label=io.portkit.managed=true")).thenReturn(name);
+            when(docker.call("ps","-aq","--no-trunc","--filter","volume="+name)).thenReturn("");
+            String labels=info.replace("postgres",part);
+            when(docker.call("volume","inspect",name)).thenReturn(labels);
+            if(part.equals("files")) {
+                assertThrows(IllegalStateException.class,cleanup::preview);
+                when(docker.call("volume","inspect",name)).thenReturn(labels.replace("\"io.portkit.managed\"","\"io.portkit.custom-volume\":\"true\",\"io.portkit.managed\""));
+            }
+            assertEquals(name,cleanup.preview().getFirst().volume());
+        }
+    }
 }

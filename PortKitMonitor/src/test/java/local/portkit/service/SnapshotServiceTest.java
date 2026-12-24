@@ -1,0 +1,178 @@
+package local.portkit.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import local.portkit.integration.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.*;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class SnapshotServiceTest {
+    private final ObjectMapper json=new ObjectMapper();
+    private final String id="d".repeat(64),dir="/demo",project=DockerClient.project(dir),port="15432";
+    private final String volume=project+"_postgres",snapshot="portkit-snap-"+project.substring(8)+"-postgres-Before.v2";
+    private final ServerService engine=mock(ServerService.class);
+    private final ProjectService projects=mock(ProjectService.class);
+    private final DockerClient docker=mock(DockerClient.class);
+    private final VolumePaths paths=new VolumePaths(json,null);
+    private final SnapshotService service=new SnapshotService(engine,projects,docker,new DockerMetrics(docker,json),json,paths);
+
+    @BeforeEach void prepare() {
+        // Like Docker: an unexpected question gets an empty answer.
+        when(docker.call(any(String[].class))).thenReturn("");
+        when(docker.call("system","df","-v","--format","json")).thenReturn("{\"Volumes\":[{\"Name\":\""+snapshot+"\",\"Size\":\"1MiB\"}]}");
+        when(engine.verifiedVolume(any())).thenReturn(volume);
+        state("running");
+        space(100,10_000_000);
+    }
+
+    private void state(String state) {
+        when(engine.list()).thenReturn(Map.of(id,json.createObjectNode().put("id",id).put("dir",dir).put("service","postgres").put("port",port).put("state",state)));
+    }
+    private void image(String image) { when(docker.call("inspect","--type","container","--format","{{.Config.Image}}",id)).thenReturn(image); }
+    private void space(long used,long free) {
+        for(String source:List.of(volume,snapshot)) when(docker.call("run","--rm","--pull","never","--network","none","-v",source+":/from:ro",
+            SnapshotService.COPY_IMAGE,"sh","-c","du -sk /from | cut -f1; df -Pk /from | tail -1 | awk '{print $4}'")).thenReturn(used+"\n"+free);
+    }
+    private void haveSnapshot(String image) {
+        when(docker.call("volume","ls","-q","--filter","name="+snapshot)).thenReturn(snapshot);
+        when(docker.call("volume","ls","-q","--filter","label="+SnapshotService.LABEL+"=true")).thenReturn(snapshot);
+        when(docker.call("volume","inspect",snapshot)).thenReturn("[{\"Name\":\""+snapshot+"\",\"CreatedAt\":\"2026-01-01\",\"Labels\":{\"io.portkit.snapshot\":\"true\","
+            +"\"io.portkit.snapshot-service\":\"postgres\",\"io.portkit.snapshot-name\":\"Before.v2\",\"io.portkit.snapshot-image\":\""+image+"\"}}]");
+    }
+    private void haveSaved(String users) {
+        when(docker.call("volume","ls","-q","--filter","label=io.portkit.managed=true")).thenReturn(volume);
+        when(docker.call("volume","inspect",volume)).thenReturn("[{\"Name\":\""+volume+"\",\"Labels\":{\"io.portkit.managed\":\"true\","
+            +"\"com.docker.compose.project\":\""+project+"\",\"com.docker.compose.volume\":\"postgres\"}}]");
+        when(docker.call("ps","-aq","--no-trunc","--filter","volume="+volume)).thenReturn(users);
+    }
+
+    @Test void snapshotStopsCopiesAndRestarts() {
+        image("postgres:16-alpine");
+        service.create(id,"Before.v2");
+        var order=inOrder(engine,docker);
+        order.verify(engine).action(id,"stop");
+        order.verify(engine).hold(id);
+        order.verify(docker).call("volume","create","--label","io.portkit.snapshot=true","--label","io.portkit.snapshot-service=postgres",
+            "--label","io.portkit.snapshot-image=postgres:16-alpine","--label","io.portkit.snapshot-port="+port,
+            "--label","io.portkit.snapshot-name=Before.v2",snapshot);
+        order.verify(docker).call("run","--rm","--pull","never","--network","none","-v",volume+":/from:ro","-v",snapshot+":/to",
+            SnapshotService.COPY_IMAGE,"sh","-c","cp -a /from/. /to/");
+        order.verify(engine).release(id);
+        order.verify(engine).action(id,"start");
+        service.create(id,null);
+    }
+
+    @Test void failedCopyRestartsServerAndRemovesOnlyTheNewCopy() {
+        image("postgres:16-alpine");
+        when(docker.call("run","--rm","--pull","never","--network","none","-v",volume+":/from:ro","-v",snapshot+":/to",
+            SnapshotService.COPY_IMAGE,"sh","-c","cp -a /from/. /to/")).thenThrow(new IllegalStateException("disk"));
+        assertThrows(IllegalStateException.class,()->service.create(id,"Before.v2"));
+        verify(docker).call("volume","rm",snapshot);
+        verify(docker,never()).call("volume","rm",volume);
+        verify(engine).action(id,"start");
+        verify(engine).release(id);
+    }
+
+    @Test void existingNameAndLowSpaceChangeNothing() {
+        image("postgres:16-alpine");
+        haveSnapshot("postgres:16-alpine");
+        assertThrows(IllegalArgumentException.class,()->service.create(id,"Before.v2"));
+        space(1_000_000,900_000);
+        assertTrue(assertThrows(IllegalStateException.class,()->service.create(id,"other")).getMessage().contains("MiB"));
+        assertThrows(IllegalStateException.class,()->service.restore(id,"Before.v2",port));
+        for(String bad:List.of("a b","../x","-x","x".repeat(41))) assertThrows(IllegalArgumentException.class,()->service.create(id,bad));
+        verify(engine,never()).action(any(),any());
+        verify(docker,never()).call(eq("volume"),eq("rm"),anyString());
+    }
+
+    @Test void restoreAndResetKeepTheVolumeAndNeedThePort() {
+        image("postgres:16-alpine");
+        haveSnapshot("postgres:16-alpine");
+        assertThrows(IllegalArgumentException.class,()->service.restore(id,"Before.v2","1"));
+        assertThrows(IllegalArgumentException.class,()->service.reset(id,null));
+        assertThrows(IllegalArgumentException.class,()->service.restore(id,"missing",port));
+        verify(engine,never()).action(any(),any());
+        service.restore(id,"Before.v2",port);
+        verify(docker).call("run","--rm","--pull","never","--network","none","-v",snapshot+":/from:ro","-v",volume+":/to",
+            SnapshotService.COPY_IMAGE,"sh","-c",SnapshotService.RESTORE);
+        service.reset(id,port);
+        verify(docker).call("run","--rm","--pull","never","--network","none","-v",volume+":/to",
+            SnapshotService.COPY_IMAGE,"sh","-c",SnapshotService.RESET);
+        // Docker refuses to remove a volume that the stopped container still references.
+        verify(docker,never()).call("volume","rm",volume);
+        verify(engine,times(2)).action(id,"start");
+    }
+
+    @Test void restoreRefusesAnotherMajorVersionAndLeavesStoppedServersStopped() {
+        haveSnapshot("postgres:16-alpine");
+        image("postgres:17-alpine");
+        assertThrows(IllegalStateException.class,()->service.restore(id,"Before.v2",port));
+        image("postgres:16-alpine");
+        state("exited");
+        service.restore(id,"Before.v2",port);
+        verify(engine,never()).action(any(),any());
+    }
+
+    @Test void savedDataListsOnlyDetachedVolumes() {
+        haveSnapshot("postgres:16-alpine");
+        haveSaved("container");
+        var rows=service.inventory();
+        assertEquals(1,rows.size());
+        assertEquals("Before.v2",rows.path(0).path("label").asText());
+        assertEquals(1.0,rows.path(0).path("size").asDouble());
+        assertThrows(IllegalStateException.class,()->service.delete(volume,"postgres"));
+        haveSaved("");
+        paths.remember(dir);
+        rows=service.inventory();
+        assertEquals("saved",rows.path(1).path("kind").asText());
+        assertEquals(dir,rows.path(1).path("dir").asText());
+        assertFalse(rows.path(1).path("recreate").asBoolean());
+    }
+
+    @Test void deletionNeedsTheTypedNameAndReleasesTheDashboardFolder(@TempDir Path temp) throws Exception {
+        haveSnapshot("postgres:16-alpine");
+        assertThrows(IllegalArgumentException.class,()->service.delete(snapshot,"wrong"));
+        service.delete(snapshot,"Before.v2");
+        verify(docker).call("volume","rm",snapshot);
+        Path folder=Files.createDirectory(temp.toRealPath().resolve("mysql@8.0-3307"));
+        Files.writeString(folder.resolve("portkit.json"),"[\"mysql@8.0:3307\"]");
+        service.projectsRoot=temp;
+        paths.remember(folder.toString());
+        String owner=DockerClient.project(folder.toString()),data=owner+"_mysql-8.0";
+        when(docker.call("volume","inspect",data)).thenReturn("[{\"Name\":\""+data+"\",\"Labels\":{\"io.portkit.managed\":\"true\","
+            +"\"com.docker.compose.project\":\""+owner+"\",\"com.docker.compose.volume\":\"mysql-8.0\"}}]");
+        service.recreate(data);
+        verify(projects).recreate(folder.toString());
+        service.delete(data,"mysql-8.0");
+        assertFalse(Files.exists(folder));
+        assertThrows(IllegalArgumentException.class,()->service.delete("other-volume","other-volume"));
+    }
+
+    // The scripts run in Alpine. Running them on plain folders still proves what they keep and remove.
+    @Test @DisabledOnOs(OS.WINDOWS) void scriptsReplaceEveryFileAndKeepOldDataWhenTheCopyFails(@TempDir Path root) throws Exception {
+        Path from=Files.createDirectories(root.resolve("from/nested")).getParent(),to=Files.createDirectories(root.resolve("to/old")).getParent();
+        Files.writeString(from.resolve("nested/new"),"new");
+        Files.writeString(from.resolve(".hidden"),"h");
+        Files.writeString(to.resolve("old/data"),"old");
+        assertNotEquals(0,run(SnapshotService.RESTORE,root.resolve("missing"),to));
+        assertEquals("old",Files.readString(to.resolve("old/data")));
+        assertFalse(Files.exists(to.resolve(".portkit-restore")));
+        assertEquals(0,run(SnapshotService.RESTORE,from,to));
+        try(var files=Files.list(to)) { assertEquals(Set.of("nested",".hidden"),new HashSet<>(files.map(p->p.getFileName().toString()).toList())); }
+        assertEquals("new",Files.readString(to.resolve("nested/new")));
+        assertEquals(0,run(SnapshotService.RESET,from,to));
+        try(var files=Files.list(to)) { assertEquals(0,files.count()); }
+        assertTrue(Files.exists(from.resolve("nested/new")));
+    }
+
+    private static int run(String script,Path from,Path to) throws Exception {
+        String local=script.replace("/from",from.toString()).replace("/to",to.toString());
+        return new ProcessBuilder("sh","-c",local).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor();
+    }
+}

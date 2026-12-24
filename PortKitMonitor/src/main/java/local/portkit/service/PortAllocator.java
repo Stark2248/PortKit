@@ -24,7 +24,7 @@ final class PortAllocator {
     List<ServerRequest> project(List<ServerRequest> requests) {
         var assigned=new HashSet<Integer>();
         for(var request:requests) {
-            Integer fixed=request.port()!=null?request.port():existing.get(request.service());
+            Integer fixed=request.port()!=null?request.port():existing.get(ServiceCatalog.base(request.service()));
             if(fixed!=null && !assigned.add(fixed))
                 throw new IllegalArgumentException("Duplicate port: "+fixed+". Select different project ports.");
         }
@@ -32,8 +32,8 @@ final class PortAllocator {
         var result=new ArrayList<ServerRequest>();
         for(var request:requests) {
             if(request.port()!=null) result.add(request);
-            else if(existing.containsKey(request.service()))
-                result.add(request.withPort(existing.get(request.service())));
+            else if(existing.containsKey(ServiceCatalog.base(request.service())))
+                result.add(request.withPort(existing.get(ServiceCatalog.base(request.service()))));
             else result.add(allocate(request,null));
         }
         return result;
