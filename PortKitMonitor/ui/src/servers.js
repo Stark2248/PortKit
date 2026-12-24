@@ -1,9 +1,10 @@
 export const isDatabase = (service) => ['postgres', 'pgvector', 'oracle', 'sqlserver'].includes(service)
+export const isStopped = (state) => state === 'exited' || state === 'created'
 
 export const filters = [
   { label: 'All servers', icon: 'servers', matches: () => true },
   { label: 'Running', icon: 'running', matches: (row) => row.state === 'running' },
-  { label: 'Stopped', icon: 'stopped', matches: (row) => row.state === 'exited' },
+  { label: 'Stopped', icon: 'stopped', matches: (row) => isStopped(row.state) },
 ]
 
 export function filterServers(rows, filter, query, title) {
@@ -24,3 +25,37 @@ export function parseEnvironment(text) {
       }),
   )
 }
+
+export const canSeed = (service) => ['postgres', 'pgvector', 'mysql', 'mongodb'].includes(service)
+
+export function snapshotsFor(items, row) {
+  const mine = items.filter((item) => item.kind === 'snapshot' && item.service === (row.volume || row.service)
+    && item.project === row.projectId)
+  return mine.sort((a, b) => String(b.created).localeCompare(String(a.created)))
+}
+
+// Only projects with several servers need a heading. The original order is kept.
+export function groupServers(rows) {
+  const groups = new Map()
+  for (const row of rows) {
+    if (!groups.has(row.dir)) groups.set(row.dir, { dir: row.dir, name: (row.dir || '').split(/[\\/]/).pop(), rows: [] })
+    groups.get(row.dir).rows.push(row)
+  }
+  return [...groups.values()]
+}
+
+// One "NAME=value" per line. Everything after the first "=" belongs to the value.
+export function parseVariables(text) {
+  const result = {}
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\r$/, '')
+    if (!line.trim() || line.trim().startsWith('#')) continue
+    const at = line.indexOf('=')
+    const key = at < 0 ? '' : line.slice(0, at).trim()
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error('Write each variable as NAME=value on its own line.')
+    result[key] = line.slice(at + 1)
+  }
+  return result
+}
+
+export const isSecret = (key) => /PASS|SECRET|TOKEN|KEY|CREDENTIAL/i.test(key)

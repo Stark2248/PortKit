@@ -14,7 +14,7 @@ Open http://127.0.0.1:4781/ locally. Exit Monitor stops the dashboard and clears
 For feature updates, open Updates > Update from file and select a signed .portkit file (up to 64 MiB).
 Alternatively use Check for updates to scan your PortKit Updates folder.
 Review the release, then choose Update > Install and restart.
-The monitor restart clears auto-stop timers. Docker containers and volumes are unchanged.
+The monitor restart starts auto-stop countdowns again. Docker containers and volumes are unchanged.
 Project files and monitor.log are under PortKit/Data in Local AppData (Windows), ~/Library/Application Support (macOS)
 or ~/.local/share (Linux). Existing source builds keep their original project files. No project data is migrated.
 

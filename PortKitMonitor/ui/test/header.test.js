@@ -106,3 +106,28 @@ test('new server opens with an optional blank port and automatic allocation', ()
   assert.match(field, /value=""/)
   assert.doesNotMatch(field, /required/)
 })
+
+test('saved data offers recreation only when the project folder is known', () => {
+  const List = component('src/dialogs/SavedDataDialog.jsx', 'SavedDataList')
+  const base = { name: 'v1', kind: 'saved', service: 'postgres', label: 'postgres', size: 1536, created: '2026-01-01T00:00:00Z' }
+  const render = (item) => renderToStaticMarkup(React.createElement(List, { items: [item] }))
+  assert.match(render({ ...base, dir: '/demo', recreate: true }), /\/demo.*1.5 GiB.*Recreate server.*Delete/)
+  const unknown = render({ ...base, dir: '', recreate: false })
+  assert.match(unknown, /Project folder unknown/)
+  assert.doesNotMatch(unknown, /Recreate server|Delete permanently/)
+})
+
+test('secret variables are masked in the custom image summary', () => {
+  const Summary = component('src/components/CustomImage.jsx', 'VariableSummary')
+  const html = renderToStaticMarkup(React.createElement(Summary, { text: 'DB_PASSWORD=hunter2\nREGION=eu' }))
+  assert.match(html, /REGION=eu/)
+  assert.doesNotMatch(html, /hunter2/)
+})
+
+test('version choice appears only for services that offer one', () => {
+  const Setup = component('src/dialogs/SetupDialog.jsx')
+  const render = (versions) => renderToStaticMarkup(React.createElement(Setup, {
+    catalog: { services: [{ id: 'postgres', name: 'PostgreSQL' }], frameworks: {}, versions }, rows: [] }))
+  assert.match(render({ postgres: ['16', '17'] }), /<option value=""[^>]*>16 \(default\)<\/option><option value="17">17/)
+  assert.doesNotMatch(render({}), /Version/)
+})

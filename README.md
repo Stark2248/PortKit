@@ -25,6 +25,20 @@ Select **Metrics** on any server for CPU, memory and disk graphs. Select **Alert
 - **History** shows recent events. Global history covers all servers. The monitor saves settings and the latest 200 events locally. A server rule follows its container through stops and restarts. A replacement container gets new settings. Graph history covers up to 24 hours and starts over when the monitor restarts.
 - Collection continues while the monitor runs, even with the dashboard closed. Desktop alerts require browser permission and an open dashboard tab with notifications enabled. Dashboard alerts work without that permission.
 
+## Versions, snapshots and saved data
+
+Choose a version for PostgreSQL (16 or 17), MySQL (8.4 or 8.0) and MongoDB (8.0 or 7.0) in **New server**, or write `postgres@17` with the CLI. Each version has its own data volume. PortKit refuses to switch versions in a project that already has data, because the database files are not compatible.
+
+Select **Data** on a server to:
+
+- **Take a snapshot.** PortKit stops the server, copies its volume and starts it again. It checks free space first.
+- **Restore or reset.** This permanently replaces the current data, so you have to type the port. A snapshot can only be restored to the version it came from.
+- **Load a seed file.** Run a `.sql` file in PostgreSQL, pgvector or MySQL, or a `.js` file in MongoDB. An error names the line. Statements before it may already be applied.
+
+**Saved data** above the server list shows snapshots and the volumes of dropped servers with their size. Recreate a server from its volume, or type the name to delete it permanently. Snapshots are ordinary Docker volumes on this computer. They are no substitute for a backup elsewhere.
+
+Servers that share a project folder appear under one heading with **Start all**, **Stop all** and a combined connection kit.
+
 ## Find a Docker image
 
 Open **New server → Search Docker Hub**. Enter a repository name such as `postgres` or `grafana/grafana` without a version tag. Select **Docker Official Images only** to narrow the results. Search sends the name to Docker Hub through the local Docker engine when you submit it.
@@ -38,9 +52,9 @@ Open **New server → Search Docker Hub**. Enter a repository name such as `post
 3. Keep container port **80** and enter host port **8080** or leave it blank for automatic allocation. Select **Start server**.
 4. Open **Connect** for the assigned address and a downloadable environment file. With host port 8080, browse to `http://127.0.0.1:8080/`. Only use the browser link for HTTP servers.
 
-[CustomImage](PortKitMonitor/src/main/java/local/portkit/service/CustomImage.java) builds a single-service Compose configuration with one localhost TCP binding. The dashboard starts the default command without adding environment variables, host mounts or a managed data volume. Choose an image that works with those defaults. A running container can take time to start listening. If it exits, check **Logs**. Use a template for preconfigured credentials, persistent storage or framework settings.
+[CustomImage](PortKitMonitor/src/main/java/local/portkit/service/CustomImage.java) builds a single-service Compose configuration with one localhost TCP binding. Open **Variables, storage and command** in the form to add environment variables, one named data volume or a different command. PortKit adds no host mounts. A running container can take time to start listening. If it exits, check **Logs**. Use a template for preconfigured credentials or framework settings.
 
-The dashboard discovers custom servers through Docker labels. Stop, start, restart, logs and drop work after reopening PortKit. Auto-stop is unavailable because arbitrary images may lack the network inspection tools. Stop and restart preserve the container. Drop removes its writable layer. Anonymous volumes declared by an image can remain detached in Docker. Custom provisioning is available from the dashboard.
+The dashboard discovers custom servers through Docker labels. Stop, start, restart, logs and drop work after reopening PortKit. Auto-stop is unavailable because arbitrary images may lack the network inspection tools. Stop and restart preserve the container. Drop removes its writable layer and keeps the named volume unless you choose to delete it. Anonymous volumes declared by an image can remain detached in Docker. The CLI can start one too, with `portkit up custom:8080 --custom nginx.json`. See the [CLI reference](PortKit/README.md#custom-images).
 
 ## Additional services
 
@@ -60,9 +74,9 @@ Choose **New server**, leave the port blank for automatic allocation and select 
 | prometheus | 9090 | Prometheus query interface |
 | grafana | 3000 | Grafana with admin / LocalDev42 on first login |
 
-Use these defaults only on a trusted development machine. Docker publishes ports on 127.0.0.1. Mongo Express, phpMyAdmin and Kibana each run in a companion container. [ServerConsoles](PortKitMonitor/src/main/java/local/portkit/service/ServerConsoles.java) matches the console to its server by Compose project and working directory. Both containers share one dashboard row and start, stop, restart and drop together. Reopen **Connect** after a restart because Docker can assign a new console port.
+Use these defaults only on a trusted development machine. Docker publishes ports on 127.0.0.1. Mongo Express, phpMyAdmin and Kibana each run in a companion container. [ServerConsoles](PortKitMonitor/src/main/java/local/portkit/service/ServerConsoles.java) matches the console to its server by Compose project and working directory. Both containers share one dashboard row and start, stop, restart and drop together. PortKit keeps the same console port for a project where it can.
 
-LocalStack Community 4.14.0 uses test credentials and no Docker socket. Use the generated endpoint with your SDK or CLI to change resources. Treat these resources as disposable. Grafana and Prometheus start independently. Configure data sources and scrape targets separately. Spring settings prefixed with `portkit.` need to be read by your application.
+LocalStack Community 4.14.0 uses test credentials and no Docker socket. Use the generated endpoint with your SDK or CLI to change resources. Treat these resources as disposable. When one project contains both, Grafana starts with that Prometheus server as its data source. Add `--scrape 127.0.0.1:8080` to `portkit up` to collect `/actuator/prometheus` from your own application. Spring settings prefixed with `portkit.` need to be read by your application.
 
 SQL Server requires a Linux x86-64 Docker engine and your explicit acceptance of [Microsoft's license terms](https://learn.microsoft.com/sql/linux/quickstart-install-connect-docker). Its local connection kit trusts the development certificate.
 
@@ -253,29 +267,31 @@ Search text and choose **Errors** or **Warnings** to narrow the view. These filt
 
 [LogController](PortKitMonitor/src/main/java/local/portkit/rest/LogController.java) streams newline-delimited JSON through the local monitor API. [ContainerLogService](PortKitMonitor/src/main/java/local/portkit/service/ContainerLogService.java) checks the full container ID against the current PortKit inventory. [DockerLogs](PortKitMonitor/src/main/java/local/portkit/integration/DockerLogs.java) runs Docker's log reader until the container stops or the browser disconnects. [useLogs](PortKitMonitor/ui/src/hooks/useLogs.js) buffers incoming lines for [LogsDialog](PortKitMonitor/ui/src/dialogs/LogsDialog.jsx). Closing the dialog ends the request and leaves the server running.
 
-### What does the one-hour timer measure?
+### What does the auto-stop timer measure?
 
-When you enable auto-stop, [ServerService.check](PortKitMonitor/src/main/java/local/portkit/service/ServerService.java#L97) reads network counters and TCP connection tables inside the Linux container. It uses the service's internal port, such as 5432, to look for connected clients.
+Choose 30 minutes, 1 hour, 4 hours or 8 hours per server. [ServerService.check](PortKitMonitor/src/main/java/local/portkit/service/ServerService.java#L97) reads network counters and TCP connection tables inside the Linux container. It uses the service's internal port, such as 5432, to look for connected clients.
 
 ![IdleTimer.java tests active connections and changes in the network counters.](docs/code/09-idle.png)
 
 In [IdleTimer.sample](PortKitMonitor/src/main/java/local/portkit/service/IdleTimer.java#L10), line 16 checks for an established connection. Lines 17–18 also reset the clock for changed receive counters, a container restart, clock reversal or a sampling gap longer than 90 seconds. A failed check resets tracking. At expiry the monitor checks once more before calling Docker stop.
 
-This is an estimate of network activity. A connection pool can keep an idle database running. A long internal job without a connection may appear idle. Use auto-stop only when that trade-off makes sense. Timers live in memory and disappear when the monitor restarts.
+This is an estimate of network activity. A connection pool can keep an idle database running. A long internal job without a connection may appear idle. Use auto-stop only when that trade-off makes sense. PortKit remembers the chosen duration in `portkit-autostop.json`. The countdown itself lives in memory and starts again when the monitor restarts.
 
 ## 8. What survives each action
 
 | Action | Container | Database volume | Project manifest |
 | --- | --- | --- | --- |
 | Close the browser | Unchanged, monitoring continues | Kept | Kept |
-| Exit Monitor or update | Unchanged, timers cleared | Kept | Kept |
+| Exit Monitor or update | Unchanged, auto-stop countdowns start again | Kept | Kept |
 | Stop | Kept in stopped state | Kept | Kept |
 | Restart | Same container, restarted in place | Kept | Kept |
+| Take a snapshot | Stopped while copying, then started | Kept, plus a separate copy | Kept |
+| Restore or reset | Stopped, then started | Contents replaced after you type the port | Kept |
 | Drop and keep data | Removed | Kept | Kept |
 | Drop and delete data | Removed after validation | PortKit attempts permanent removal of the verified volume | Kept |
 | CLI down | Project containers removed | Named volumes kept | Kept |
 
-**Restart** is available for running servers. Confirm the server and port before restarting. Connected clients disconnect, and the dashboard shows startup health while the service becomes ready. Auto-stop stays enabled if you selected it, with a fresh one-hour interval once the server is healthy.
+**Restart** is available for running servers. Confirm the server and port before restarting. Connected clients disconnect, and the dashboard shows startup health while the service becomes ready. Auto-stop stays enabled if you selected it, with a fresh interval once the server is healthy.
 
 **Start** can resume a stopped container. After a drop, the container no longer exists. Recreate it with the same project directory and service to reuse its retained named volume. In particular, creating a new dashboard project on another port gives it a different directory. Keep a separate backup of any important data.
 

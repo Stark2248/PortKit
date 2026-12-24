@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { isStopped } from '../servers.js'
 import { changeServer, listResources } from '../api/monitor.js'
 
 export const serviceHints = {
@@ -41,7 +42,7 @@ export default function ServiceConsole({ server, onChange }) {
       <strong>{service === 'localstack' ? 'AWS resources · us-east-1' : consoleName}</strong>
       <p>{serviceHints[service]}</p>
       <div className="client-actions">
-        {state === 'exited' ? (
+        {isStopped(state) ? (
           <button disabled={pending} onClick={() => run('start')}>Start server</button>
         ) : !ready ? (
           <small role="status">{health === 'unhealthy' ? 'Check the server logs.' : 'Waiting for server health…'}</small>

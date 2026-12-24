@@ -16,6 +16,11 @@ class DropTest {
         check("yes\n15438\n",null);
         check("y\n15438\nno\n",null);
         check("Y\n15438\nYES\n",true);
+        for(String answer:new String[]{"","\n","y\n","15439\n"})
+            if(PortKit.confirmReplace(new BufferedReader(new StringReader(answer)),"Reset?","15438")) throw new AssertionError(answer);
+        if(!PortKit.confirmReplace(new BufferedReader(new StringReader("15438\n")),"Reset?","15438")) throw new AssertionError("port");
+        if(!PortKit.message("{\"error\":\"Type \\\"a\\\".\\nRetry\"}").equals("Type \"a\".\nRetry")) throw new AssertionError("message");
+        if(!PortKit.quote("a\"\\\n").equals("\"a\\\"\\\\\\u000a\"")) throw new AssertionError("quote");
         System.out.println("Drop confirmation checks passed.");
     }
 }

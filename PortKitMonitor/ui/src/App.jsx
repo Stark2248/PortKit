@@ -11,9 +11,12 @@ import UpdateDialog from './dialogs/UpdateDialog'
 import { useServers } from './hooks/useServers.js'
 import { useResources } from './hooks/useResources.js'
 import MetricsDialog from './dialogs/MetricsDialog'
+import DataDialog from './dialogs/DataDialog'
+import SavedDataDialog from './dialogs/SavedDataDialog'
+import ProjectKitDialog from './dialogs/ProjectKitDialog'
 
 function Dashboard({ onExit }) {
-  const { catalog, version, rows, busy, error, offline, notice, dismiss, perform, refresh } = useServers()
+  const { catalog, version, rows, busy, error, offline, notice, dismiss, perform, performAll, refresh } = useServers()
   const [inventoryVersion, setInventoryVersion] = useState(0)
   const [modal, setModal] = useState(null)
   const resources = useResources(inventoryVersion)
@@ -33,14 +36,20 @@ function Dashboard({ onExit }) {
       <main>
         <div className="line heading">
           <h1>Local servers</h1>
-          <button
-            className="primary"
-            disabled={!catalog || !!busy}
-            onClick={() => setModal({ type: 'setup' })}
-          >
-            <Icon name="add" />
-            New server
-          </button>
+          <div className="line">
+            <button disabled={!catalog || !!busy || !!offline} onClick={() => setModal({ type: 'saved' })}>
+              <Icon name="db" />
+              Saved data
+            </button>
+            <button
+              className="primary"
+              disabled={!catalog || !!busy}
+              onClick={() => setModal({ type: 'setup' })}
+            >
+              <Icon name="add" />
+              New server
+            </button>
+          </div>
         </div>
         {(offline || error) && <p role="alert">{offline || error}</p>}
         {notice && (
@@ -63,10 +72,13 @@ function Dashboard({ onExit }) {
           onConnect={(row) => setModal({ type: 'setup', row })}
           onLogs={(row) => setModal({ type: 'logs', row })}
           onDrop={(row) => setModal({ type: 'drop', row })}
+          onData={(row) => setModal({ type: 'data', row })}
+          onAll={performAll}
+          onKit={(group) => setModal({ type: 'kit', group })}
         />
         <p className="note">
-          Auto-stop waits for an hour without incoming traffic or open connections. Restarting
-          PortKit clears the timers.
+          Auto-stop waits for the chosen time without incoming traffic or open connections. PortKit
+          remembers the choice and starts a new interval whenever it restarts.
         </p>
       </main>
       {modal?.type === 'metrics' && (
@@ -74,6 +86,11 @@ function Dashboard({ onExit }) {
           title={modal.row ? title(modal.row) + ' · ' + modal.row.port : 'All servers'}
           resources={resources} close={close} />
       )}
+      {modal?.type === 'data' && (
+        <DataDialog row={rows?.find((r) => r.id === modal.row.id) || modal.row} name={title(modal.row) + ' · ' + modal.row.port} close={close} onChange={refresh} />
+      )}
+      {modal?.type === 'saved' && <SavedDataDialog close={close} onChange={refresh} />}
+      {modal?.type === 'kit' && <ProjectKitDialog group={modal.group} frameworks={catalog.frameworks} close={close} />}
       {modal?.type === 'updates' && <UpdateDialog close={close} />}
       {modal?.type === 'logs' && (
         <LogsDialog server={modal.row} name={title(modal.row)} close={close} />

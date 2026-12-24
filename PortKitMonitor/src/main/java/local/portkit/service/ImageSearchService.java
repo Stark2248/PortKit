@@ -53,7 +53,8 @@ public class ImageSearchService {
                 boolean official="true".equals(flag)||"[OK]".equals(flag);
                 if(officialOnly && !official) continue;
                 String url="https://hub.docker.com/"+(name.contains("/")?"r/":"_/")+name;
-                String image=templates.keySet().stream().filter(i->i.startsWith(name+":")).findFirst().orElse(null);
+                String image=templates.keySet().stream()
+                    .filter(i->i.startsWith(name+":") || i.startsWith(name+"@")).findFirst().orElse(null);
                 String description=item.path("Description").asText("").replaceAll("[\\p{Cc}\\p{Cf}]"," ");
                 matches.add(new Match(name,official,item.path("StarCount").asLong(),description,url,templates.get(image),image));
             }

@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { isStopped } from '../servers.js'
 import { changeServer } from '../api/monitor.js'
 
 export default function RedisInsight({ server, onChange }) {
@@ -33,7 +34,7 @@ export default function RedisInsight({ server, onChange }) {
       </div>
       <p>Browse keys, edit values and run commands on this Redis server.</p>
       <div className="client-actions">
-        {state === 'exited' ? (
+        {isStopped(state) ? (
           <button type="button" disabled={busy} onClick={start}>{busy ? 'Starting…' : 'Start Redis'}</button>
         ) : redisInsightUrl ? (
           <a href={redisInsightUrl} target="_blank" rel="noopener noreferrer">Open RedisInsight ↗</a>

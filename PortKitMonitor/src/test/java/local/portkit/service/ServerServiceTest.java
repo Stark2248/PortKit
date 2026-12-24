@@ -18,7 +18,7 @@ class ServerServiceTest {
         var row=json.createObjectNode().put("id",target).put("port","15439").put("dir","/demo")
             .put("service","postgres").put("state","running");
         doReturn(row).when(engine).identify(json.createObjectNode().put("index",1));
-        doReturn(row.deepCopy().put("id",neighbor).put("port","15440")).when(engine).identify(json.createObjectNode().put("index",2));
+        doReturn(row.deepCopy().put("id",neighbor).put("port","15440").put("dir","/neighbor")).when(engine).identify(json.createObjectNode().put("index",2));
         when(store.call("ps","-aq","--no-trunc","--filter","label=com.docker.compose.project","--filter","name=portkit-")).thenReturn(target+"\n"+neighbor);
         when(store.call("inspect","--type","container",target,neighbor)).thenReturn("[{\"index\":1},{\"index\":2}]");
         return engine;
@@ -66,6 +66,29 @@ class ServerServiceTest {
         engine.drop(target,new DropRequest(true,"15439",true,"15439"));
         verify(store).call("volume","rm",volume);
     }
+    @Test void recoversCreatedContainersAndStopsRestartingOnes() {
+        var docker=mock(DockerClient.class);
+        var engine=spy(new ServerService(json,docker));
+        String id="a".repeat(64);
+        var container=json.createObjectNode().put("Id",id);
+        container.putObject("Config").putObject("Labels")
+            .put("com.docker.compose.project.working_dir","/demo")
+            .put("com.docker.compose.service","postgres")
+            .put("com.docker.compose.project",DockerClient.project("/demo"))
+            .put("com.docker.compose.oneoff","False").put("io.portkit.managed","true");
+        container.putObject("State").put("StartedAt","today").put("Status","created");
+        container.putObject("HostConfig").putObject("PortBindings").putArray("5432/tcp").addObject()
+            .put("HostIp","127.0.0.1").put("HostPort","15432");
+        var inventory=json.createArrayNode().add(container);
+        when(docker.call("ps","-aq","--no-trunc","--filter","label=com.docker.compose.project","--filter","name=portkit-")).thenReturn(id);
+        when(docker.call("inspect","--type","container",id)).thenAnswer(inv->inventory.toString());
+        engine.action(id,"start");
+        verify(docker).call("start",id);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)container.at("/State")).put("Status","restarting");
+        engine.action(id,"stop");
+        verify(docker).call("stop",id);
+    }
+
     @Test void allKitsAndBindings() throws Exception {
         for(var entry:ServiceCatalog.SERVICES) for(String framework:ServiceCatalog.FRAMEWORKS.keySet()) {
             var request=new ServerRequest(entry.id(),15459,framework);
@@ -77,6 +100,11 @@ class ServerServiceTest {
             assertFalse(kit.get("file").asText().isBlank());
         }
     }
+    @Test void frameworkOrderIsStable() {
+        assertEquals(java.util.List.of("spring-boot","spring-boot-yml","django","express","env","sqlalchemy","prisma","go","dotnet"),
+            new java.util.ArrayList<>(ServiceCatalog.FRAMEWORKS.keySet()));
+    }
+
     @Test void clientTrafficRestartAndGapsResetTimer() {
         var last=IdleTimer.sample(null,"start",METRICS,5432,0);
         var busy=IdleTimer.sample(last,"start",METRICS+"0: 00000000:1538 00000000:1111 01 ",5432,1000);
@@ -101,7 +129,10 @@ class ServerServiceTest {
         container.putObject("State").put("StartedAt","today").put("Status","running").putObject("Health").put("Status","healthy");
         container.putObject("HostConfig").putObject("PortBindings").putArray("5432/tcp").addObject()
             .put("HostIp","127.0.0.1").put("HostPort","15432");
-        var inventory=json.createArrayNode().add(container).add(container.deepCopy().put("Id",other));
+        var second=container.deepCopy().put("Id",other);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)second.at("/Config/Labels"))
+            .put("com.docker.compose.project.working_dir","/other").put("com.docker.compose.project",DockerClient.project("/other"));
+        var inventory=json.createArrayNode().add(container).add(second);
         when(docker.call("ps","-aq","--no-trunc","--filter","label=com.docker.compose.project","--filter","name=portkit-")).thenReturn(id+"\n"+other);
         when(docker.call("inspect","--type","container",id,other)).thenReturn(inventory.toString());
         when(docker.call("exec",id,"cat","/proc/net/dev","/proc/net/tcp","/proc/net/tcp6")).thenReturn(METRICS);

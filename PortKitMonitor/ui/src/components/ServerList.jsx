@@ -2,9 +2,10 @@ import React, { useState } from 'react'
 import Icon from './Icon'
 import ServerRow from './ServerRow'
 import { ResourceSummary } from './ResourceStrip'
-import { filters, filterServers } from '../servers.js'
+import ProjectGroup from './ProjectGroup'
+import { filters, filterServers, groupServers } from '../servers.js'
 
-export default function ServerList({ rows, title, busy, offline, perform, onConnect, onLogs, onDrop, resources, onMetrics }) {
+export default function ServerList({ rows, title, busy, offline, perform, onConnect, onLogs, onDrop, onData, onAll, onKit, resources, onMetrics }) {
   const [filter, setFilter] = useState(0)
   const [query, setQuery] = useState('')
   const reset = () => {
@@ -57,7 +58,7 @@ export default function ServerList({ rows, title, busy, offline, perform, onConn
           <span>Server / project</span>
           <span>Port</span>
           <span>Status</span>
-          <span>Auto-stop · 1h</span>
+          <span>Auto-stop</span>
           <span>Actions</span>
         </div>
         {!visible.length && (
@@ -74,7 +75,18 @@ export default function ServerList({ rows, title, busy, offline, perform, onConn
           </div>
         )}
 
-        {visible.map((row) => (
+        {groupServers(visible).map((group) => group.rows.length < 2 ? group.rows.map(server) : (
+          <ProjectGroup key={'project:' + group.dir} group={group} busy={busy} offline={offline}
+            onAll={onAll} onKit={() => onKit(group)}>
+            {group.rows.map(server)}
+          </ProjectGroup>
+        ))}
+      </section>
+    </>
+  )
+
+  function server(row) {
+    return (
           <ServerRow
             metrics={resources?.current?.[row.id]}
             alerts={resources?.active?.filter((event) => event.id === row.id)}
@@ -88,9 +100,8 @@ export default function ServerList({ rows, title, busy, offline, perform, onConn
             onConnect={() => onConnect(row)}
             onLogs={() => onLogs(row)}
             onDrop={() => onDrop(row)}
+            onData={() => onData(row)}
           />
-        ))}
-      </section>
-    </>
-  )
+    )
+  }
 }

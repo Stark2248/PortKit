@@ -52,7 +52,18 @@ public class DockerClient {
             throw new IllegalStateException("PortKit requires Linux containers. Switch Docker to Linux containers.");
     }
 
-    public String call(String... args) { return run(null,"","restart".equals(args[0])?90:30,args); }
+    static int timeout(String... args) {
+        return switch(args[0]) {
+            // Longer than every stop_grace_period (up to 60s) so graceful DB shutdown can finish.
+            case "restart","stop","start" -> 90;
+            case "run" -> 600;
+            default -> 30;
+        };
+    }
+
+    public String call(String... args) { return run(null,"",timeout(args),args); }
+
+    public void ensureImage(String image) { new ImagePuller(this).ensure(image,event->{}); }
 
     public void ensureKafkaUiImage() {
         new ImagePuller(this).ensureUi(event->{});
@@ -68,6 +79,38 @@ public class DockerClient {
 
     void stream(String input, Consumer<String> listener, String... args) {
         execute(null,input,900,listener,args);
+    }
+
+    public record Fed(int exit,String errors) {}
+
+    /** Streams input to a command in a container. Its errors describe the caller's own script. */
+    public Fed feed(InputStream input,String... args) {
+        var command=new ArrayList<>(List.of("docker"));
+        command.addAll(List.of(args));
+        Process process=null;
+        try {
+            process=new ProcessBuilder(command).start();
+            var output=read(process.getInputStream(),line->{});
+            var errors=read(process.getErrorStream(),line->{});
+            var sink=process.getOutputStream();
+            var writer=new FutureTask<>(()->{
+                // The client closes its input at the first bad statement. The exit code reports that.
+                try(sink) { input.transferTo(sink); }
+                return null;
+            });
+            Thread.startVirtualThread(writer);
+            if(!process.waitFor(30,TimeUnit.MINUTES)) throw new IllegalStateException("Loading the seed file took more than 30 minutes and was stopped.");
+            output.get(5,TimeUnit.SECONDS);
+            if(process.exitValue()==0) writer.get(5,TimeUnit.SECONDS);
+            return new Fed(process.exitValue(),errors.get(5,TimeUnit.SECONDS));
+        } catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Docker request interrupted.");
+        } catch(IOException|ExecutionException|TimeoutException e) {
+            throw new IllegalStateException("The seed file was not sent completely. Check the Docker engine and try again.",e);
+        } finally {
+            if(process!=null && process.isAlive()) process.destroy();
+        }
     }
 
     private static FutureTask<String> read(InputStream stream, Consumer<String> listener) {

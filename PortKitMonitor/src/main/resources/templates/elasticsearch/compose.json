@@ -1,6 +1,7 @@
 {
   "services": {
     "elasticsearch": {
+      "stop_grace_period": "60s",
       "labels": {
         "io.portkit.managed": "true"
       },

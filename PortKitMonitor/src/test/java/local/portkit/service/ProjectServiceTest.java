@@ -61,6 +61,13 @@ class ProjectServiceTest {
                 assertEquals("PLAINTEXT",settings.getProperty("spring.kafka.properties.security.protocol"));
                 continue;
             }
+            if(Kits.FILES.containsKey(framework)) {
+                // These formats need one valid file, so their settings are merged instead of joined.
+                for(var request:requests) assertTrue(kit.get("text").asText().contains(":"+request.port()),framework);
+                if(framework.equals("dotnet")) assertEquals("127.0.0.1:6380",
+                    json.readTree(kit.get("text").asText()).at("/ConnectionStrings/redis").asText());
+                continue;
+            }
             for(var request:requests) {
                 assertTrue(kit.get("text").asText().contains(Templates.kit(request).get("text").asText()));
                 assertEquals(Templates.kit(request),Templates.kit(List.of(request)));

@@ -20,13 +20,15 @@ public class ContainerLogService {
     public record Batch(String state,List<String> lines) {}
     public interface Sink { void send(Batch batch) throws IOException; }
 
-    public void stream(String id,Sink sink) throws IOException {
+    public void stream(String id,Sink sink) throws IOException { stream(id,true,sink); }
+
+    public void stream(String id,boolean live,Sink sink) throws IOException {
         if(!id.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid server ID.");
         if(!slots.tryAcquire()) throw new IllegalStateException("Close another log viewer and try again.");
         try {
             var row=servers.list().get(id);
             if(row==null) throw new IllegalArgumentException("This PortKit server no longer exists. Refresh the dashboard.");
-            boolean follow="running".equals(row.path("state").asText());
+            boolean follow=live && "running".equals(row.path("state").asText());
             String mode=follow?"live":"history";
             sink.send(new Batch(mode,List.of()));
             logs.read(id,follow,lines->sink.send(new Batch(mode,lines)));

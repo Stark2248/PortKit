@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ControllerTest {
     @Test void dashboardUsesJsonAndPreservesConflictStatus() throws Exception {
         var provisioning = mock(ProvisioningService.class);
-        var mvc = MockMvcBuilders.standaloneSetup(new ServerController(mock(ServerService.class), provisioning)).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new ServerController(mock(ServerService.class), provisioning, mock(local.portkit.service.SnapshotService.class), mock(local.portkit.service.SeedService.class))).build();
         var request = new ServerRequest("redis", 6380, "env");
         when(provisioning.kit(request)).thenReturn(new ObjectMapper().createObjectNode().put("file", ".env.portkit"));
         when(provisioning.create(request)).thenThrow(new IllegalStateException("Port unavailable"));
@@ -31,7 +31,7 @@ class ControllerTest {
 
     @Test void dropUsesDedicatedConfirmationRoute() throws Exception {
         var servers = mock(ServerService.class);
-        var mvc = MockMvcBuilders.standaloneSetup(new ServerController(servers, mock(ProvisioningService.class))).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new ServerController(servers, mock(ProvisioningService.class), mock(local.portkit.service.SnapshotService.class), mock(local.portkit.service.SeedService.class))).build();
         String id = "a".repeat(64);
         var drop = new DropRequest(true,"15432",false,"");
         mvc.perform(post("/api/servers/{id}/drop",id).contentType(MediaType.APPLICATION_JSON)

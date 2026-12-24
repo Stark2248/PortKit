@@ -52,6 +52,17 @@ export const stopKafkaUi = (id) => request(serverPath(id) + '/kafka-ui/stop', {}
 export const changeServer = (id, action) =>
   request(serverPath(id) + '/' + encodeURIComponent(action), {})
 export const dropServer = (id, confirmation) => request(serverPath(id) + '/drop', confirmation)
+export const setAutoStop = (id, minutes) => request(serverPath(id) + '/auto-stop', { minutes })
+export const createSnapshot = (id, name) => request(serverPath(id) + '/snapshots', { name })
+export const restoreSnapshot = (id, snapshot, typedPort) =>
+  request(serverPath(id) + '/restore', { confirmed: true, snapshot, typedPort })
+export const resetData = (id, typedPort) => request(serverPath(id) + '/reset', { confirmed: true, typedPort })
+export const seedServer = (id, file) => request(serverPath(id) + '/seed', file)
+export const listVolumes = () => request('volumes')
+export const recreateVolume = (name) => request('volumes/' + encodeURIComponent(name) + '/recreate', {})
+export const deleteVolume = (name, typedName) =>
+  request('volumes/' + encodeURIComponent(name) + '/delete', { confirmed: true, typedName })
+export const getProjectKit = (dir, framework) => request('kit/project', { dir, framework })
 export const openClient = (id, client) =>
   request(serverPath(id) + '/open/' + encodeURIComponent(client), {})
 export const pgAdminProfile = (id) => request(serverPath(id) + '/pgadmin-profile', {})

@@ -3,6 +3,7 @@
 !/.gitignore
 !/.gitattributes
 !/.github/
+!/LICENSE
 !/README.md
 !/instruction.md
 !/context.md
@@ -27,7 +28,14 @@ application-portkit.yml
 application-portkit.yaml
 portkit_settings.py
 portkit-clients.mjs
+portkit_config.py
+portkit.go
+appsettings.PortKit.json
+compose.portkit.yml
 resource-alerts.json
+portkit-autostop.json
+portkit-volumes.json
+portkit-console-ports.json
 portkit.json
 !/PortKit/demo/portkit.json
 !/PortKit/example/portkit.json

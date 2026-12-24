@@ -34,6 +34,8 @@ function ServiceSetup({ catalog, row, rows, close, onChange, onStarted }) {
     accepted, setAccepted,
     service,
     chooseService,
+    version,
+    setVersion,
     port,
     setPort,
     framework,
@@ -48,6 +50,7 @@ function ServiceSetup({ catalog, row, rows, close, onChange, onStarted }) {
     spring,
     create,
   } = useServerSetup({ catalog, row, rows, onChange })
+  const versions = catalog.versions?.[service]
   return (
     <Dialog aria-labelledby="setup-title" busy={busy || starting} close={close}>
       <div className="line">
@@ -59,7 +62,7 @@ function ServiceSetup({ catalog, row, rows, close, onChange, onStarted }) {
       {existing ? (
         <p role="status">
           {created ? 'Started · ' : ''}
-          {catalog.services.find((s) => s.id === service)?.name} · 127.0.0.1:{port}
+          {catalog.services.find((s) => s.id === service)?.name}{version && ' ' + version} · 127.0.0.1:{port}
         </p>
       ) : (
         <div className="setup-switch" hidden={!!image}>
@@ -102,6 +105,15 @@ function ServiceSetup({ catalog, row, rows, close, onChange, onStarted }) {
                   ))}
                 </select>
               </label>
+              {versions && (
+                <label>
+                  Version
+                  {/* The default keeps the plain service name, which older PortKit versions can read. */}
+                  <select value={version} onChange={(e) => setVersion(e.target.value)}>
+                    {versions.map((v, i) => <option key={v} value={i ? v : ''}>{v}{i ? '' : ' (default)'}</option>)}
+                  </select>
+                </label>
+              )}
               <label>
                 Host port (optional)
                 <input

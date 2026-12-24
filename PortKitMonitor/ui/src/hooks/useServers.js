@@ -6,6 +6,7 @@ import {
   refreshServers,
   changeServer,
   dropServer,
+  setAutoStop,
 } from '../api/monitor.js'
 
 export function useServers() {
@@ -56,7 +57,8 @@ export function useServers() {
     try {
       if (!row) return await load(true)
       const data =
-        action === 'drop' ? await dropServer(row.id, body) : await changeServer(row.id, action)
+        action === 'drop' ? await dropServer(row.id, body)
+          : action === 'auto-stop' ? await setAutoStop(row.id, body) : await changeServer(row.id, action)
       sequence.current++
       setRows(data)
       setOffline('')
@@ -73,7 +75,7 @@ export function useServers() {
             ' on port ' +
             row.port +
             '. ' +
-            (row.service === 'custom' ? 'Container removed.' : body.deleteData ? 'Data deleted.' : 'Data kept in Docker.'),
+            (row.service === 'custom' && !row.volume ? 'Container removed.' : body.deleteData ? 'Data deleted.' : 'Data kept in Docker.'),
         )
     } catch (e) {
       setError(e.message)
@@ -83,7 +85,30 @@ export function useServers() {
     }
   }
 
+  // One at a time: databases start faster without competing for the same disk and CPU.
+  async function performAll(rows, action) {
+    setNotice('')
+    setError('')
+    setBusy('project')
+    const failed = []
+    for (const row of rows) {
+      try {
+        const data = await changeServer(row.id, action)
+        sequence.current++
+        setRows(data)
+      } catch (e) {
+        failed.push(row.service + ' on port ' + row.port + ': ' + e.message)
+      }
+    }
+    if (failed.length) {
+      setError(failed.join(' '))
+      await load(true)
+    }
+    setBusy('')
+  }
+
   return {
+    performAll,
     catalog,
     version,
     rows,

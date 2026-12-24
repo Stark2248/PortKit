@@ -6,6 +6,7 @@ import local.portkit.platform.HostPlatform;
 import local.portkit.integration.DockerClient;
 import local.portkit.integration.PullProgress;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import java.io.*;
 import java.nio.file.*;
@@ -26,23 +27,36 @@ public class ProvisioningService {
     }
     private final DockerClient docker;
     private final ObjectMapper json;
+    private final VolumePaths paths;
+    private final ConsolePorts consoles;
     ProvisioningService(ServerService engine,DockerClient docker,ObjectMapper json) {
+        this(engine,docker,json,new VolumePaths(json,null),new ConsolePorts(json,null));
+    }
+    @Autowired ProvisioningService(ServerService engine,DockerClient docker,ObjectMapper json,VolumePaths paths,ConsolePorts consoles) {
+        this.consoles=consoles;
         this.engine=engine;
         this.docker=docker;
         this.json=json;
+        this.paths=paths;
     }
 
     public Map<String,Object> catalog() {
         var host=HostPlatform.current();
         return Map.of("services",ServiceCatalog.SERVICES,"frameworks",ServiceCatalog.FRAMEWORKS,
+            "versions",ServiceCatalog.VERSIONS,
             "platform",host.label,"launcher",Boolean.getBoolean("portkit.installed")
                 ? "PortKit Monitor" : host.launcher+" in the PortKitMonitor folder");
     }
 
     private static final Path PROJECTS=Path.of("projects").toAbsolutePath();
 
-    public JsonNode kit(ServerRequest request) {
+    private static void validate(ServerRequest request) {
         ServiceCatalog.defaultPort(request);
+        if("custom".equals(request.service())) throw new IllegalArgumentException("Choose Run custom image for this server.");
+    }
+
+    public JsonNode kit(ServerRequest request) {
+        validate(request);
         if(request.port()==null)
             request=new PortAllocator(engine.rows(),null).allocate(request,PROJECTS);
         return Templates.kit(request).put("port",request.port().intValue());
@@ -52,12 +66,22 @@ public class ProvisioningService {
         return create(request,null);
     }
 
+    /** One kit for every PortKit server in a project folder. */
+    public JsonNode projectKit(String dir,String framework) {
+        var requests=new ArrayList<ServerRequest>();
+        for(var row:engine.rows()) if(dir!=null && dir.equals(row.path("dir").asText()))
+            requests.add(new ServerRequest(ServerService.spec(row),row.path("port").asInt(),framework));
+        if(requests.isEmpty()) throw new IllegalArgumentException("This project has no servers. Refresh the dashboard.");
+        requests.forEach(ServiceCatalog::defaultPort);
+        return Templates.kit(requests);
+    }
+
     public JsonNode create(ServerRequest request,UUID id) {
-        ServiceCatalog.defaultPort(request);
+        validate(request);
         return provisioning(id,rows->{
             var selected=new PortAllocator(rows,null).allocate(request,PROJECTS);
             Path dir=PROJECTS.resolve(selected.service()+"-"+selected.port());
-            start(dir,List.of(selected),false,id,rows);
+            start(dir,List.of(selected),false,id,rows,null,"");
             return kit(selected);
         });
     }
@@ -84,12 +108,34 @@ public class ProvisioningService {
         }
     }
 
-    List<ServerRequest> up(Path dir,List<ServerRequest> requests,boolean allowExisting) {
+    List<ServerRequest> up(Path dir,List<ServerRequest> requests,CustomImageRequest custom,String scrape) {
+        var image=custom==null?null:CustomImage.validate(custom);
         return provisioning(null,rows->{
             var selected=new PortAllocator(rows,dir).project(requests);
-            start(dir,selected,allowExisting,null,rows);
+            start(dir,selected,true,null,rows,image,scrape);
             return selected;
         });
+    }
+
+    String compose(Path dir,List<ServerRequest> requests,CustomImage custom,String scrape) {
+        return Templates.compose(requests,json,custom,scrape,console->consoles.port(dir.toString(),console));
+    }
+
+    /** Refuses to leave a project's data behind in a volume made by another version. */
+    private void checkVersions(Path dir,List<ServerRequest> requests) {
+        String project=DockerClient.project(dir.toString());
+        String found=docker.call("volume","ls","-q","--filter","label=com.docker.compose.project="+project);
+        if(found==null) return;
+        var names=new HashSet<>(found.lines().toList());
+        for(var request:requests) {
+            String base=ServiceCatalog.base(request.service()),wanted=ServiceCatalog.volumePart(request.service());
+            for(String part:ServiceCatalog.volumeParts(base)) {
+                if(part.equals(wanted) || !names.contains(project+"_"+part)) continue;
+                throw new IllegalStateException("This project already has "+base+" data from "
+                    +(part.equals(base)?"the default version":"version "+part.substring(base.length()+1))
+                    +". Versions cannot share data. Use a new project folder, or drop the old server with its data first.");
+            }
+        }
     }
 
     private <T> T provisioning(UUID id,java.util.function.Function<JsonNode,T> task) {
@@ -103,7 +149,13 @@ public class ProvisioningService {
         }
     }
 
-    private void start(Path dir,List<ServerRequest> requests,boolean allowExisting,UUID id,JsonNode rows) {
+    private void start(Path dir,List<ServerRequest> requests,boolean allowExisting,UUID id,JsonNode rows,
+                       CustomImage custom,String scrape) {
+        boolean known=false;
+        for(var row:rows) if(dir.toString().equals(row.path("dir").asText())) {
+            engine.requireFree(row.path("id").asText());
+            known=true;
+        }
         for(var request:requests) {
             if("sqlserver".equals(request.service())) {
                 if(!request.acceptSqlServerEula())
@@ -115,16 +167,35 @@ public class ProvisioningService {
             for(var row:rows) {
                 if(row.path("port").asInt()!=request.port()) continue;
                 if(!allowExisting || !dir.toString().equals(row.path("dir").asText())
-                    || !request.service().equals(row.path("service").asText()))
+                    || !ServiceCatalog.base(request.service()).equals(row.path("service").asText()))
                     throw new IllegalStateException("A PortKit server already uses port "+request.port()+". Leave the port blank for automatic allocation.");
                 running="running".equals(row.path("state").asText());
             }
             if(!running && !PortAllocator.available(request.port()))
                 throw new IllegalStateException("Port "+request.port()+" is unavailable. Choose another port or leave it blank.");
         }
+        if(allowExisting) checkVersions(dir,requests);
+        boolean fresh=!allowExisting && !Files.exists(dir.resolve("portkit.json"),LinkOption.NOFOLLOW_LINKS);
         if(!allowExisting) dir=saveProject(dir,requests.getFirst());
-        docker.compose(dir,Templates.compose(requests,json),"up",event->active=new Active(id,event));
+        paths.remember(dir.toString());
+        // Nothing of ours can hold these ports yet, so replace any that another program has taken.
+        if(!known) consoles.release(dir.toString());
+        try {
+            docker.compose(dir,compose(dir,requests,custom,scrape),"up",event->active=new Active(id,event));
+        } catch(IllegalStateException e) {
+            if(fresh) releaseFolder(dir,requests.getFirst());
+            throw e;
+        }
         engine.refresh();
+    }
+
+    // A failed first start must not reserve its port forever. Keep the folder once Docker has made anything.
+    private void releaseFolder(Path dir,ServerRequest request) {
+        try {
+            String label="label=com.docker.compose.project="+DockerClient.project(dir.toString());
+            if(docker.call("ps","-aq","--filter",label).isBlank() && docker.call("volume","ls","-q","--filter",label).isBlank())
+                ProjectFolders.cleanup(dir,json,request.service(),Integer.toString(request.port()));
+        } catch(IllegalStateException ignored) { /* Unknown state: keep the reservation. */ }
     }
 
     public JsonNode custom(CustomImageRequest request,UUID id) {
@@ -140,6 +211,7 @@ public class ProvisioningService {
             } catch(IOException e) {
                 throw new IllegalStateException("Cannot create a custom project. Check the projects folder.");
             }
+            paths.remember(dir.toString());
             try {
                 docker.compose(dir,image.compose(port),"up",event->active=new Active(id,event));
             } catch(IllegalStateException e) {

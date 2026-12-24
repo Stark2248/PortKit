@@ -265,3 +265,13 @@ summary {
 .notice button {
   background: transparent;
 }
+
+.formrow > button { align-self: flex-end; flex: none; }
+.custom-image textarea { width: 100%; font: 13px/1.5 Consolas, monospace; border: 1px solid var(--border); border-radius: 9px; padding: 8px; }
+.custom-image details { margin: 12px 0; }
+.custom-image details label { display: block; margin-top: 10px; }
+.custom-image details .formrow label { margin-top: 0; }
+.saved-data { list-style: none; padding: 0; margin: 12px 0 0; }
+.saved-data li { border-top: 1px solid var(--border); padding: 12px 0; }
+.saved-data small { display: block; overflow-wrap: anywhere; }
+.saved-data .line { flex-wrap: wrap; }
