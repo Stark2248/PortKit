@@ -197,6 +197,21 @@ class SnapshotServiceTest {
         verify(docker,times(1)).call(eq("volume"),eq("rm"),anyString());
     }
 
+    @Test void successIsReportedOnlyWhenTheServerIsReady() {
+        image("postgres:16-alpine");
+        var running=json.createObjectNode().put("id",id).put("dir",dir).put("service","postgres").put("port",port).put("state","running");
+        var starting=Map.of(id,running.deepCopy().put("health","starting"));
+        var healthy=Map.of(id,running.deepCopy().put("health","healthy"));
+        when(engine.list()).thenReturn(healthy,starting,starting,healthy);
+        service.create(id,"one");
+        verify(engine,times(4)).list();
+        service.readyTimeout=java.time.Duration.ZERO;
+        when(engine.list()).thenReturn(starting);
+        assertTrue(assertThrows(IllegalStateException.class,()->service.create(id,"two")).getMessage().contains("not ready"));
+        when(engine.list()).thenReturn(healthy,Map.of(id,running.deepCopy().put("state","exited").put("health","unhealthy")));
+        assertThrows(IllegalStateException.class,()->service.create(id,"three"));
+    }
+
     // The scripts run in Alpine. Running them on plain folders still proves what they keep and remove.
     @Test @DisabledOnOs(OS.WINDOWS) void scriptsReplaceEveryFileAndKeepOldDataWhenTheCopyFails(@TempDir Path root) throws Exception {
         Path from=Files.createDirectories(root.resolve("from/nested")).getParent(),to=Files.createDirectories(root.resolve("to/old")).getParent();

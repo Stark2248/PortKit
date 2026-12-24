@@ -7,6 +7,7 @@ import local.portkit.integration.DockerMetrics;
 import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.nio.file.*;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -34,6 +35,7 @@ public class SnapshotService {
     private final DockerMetrics metrics;
     private final ObjectMapper json;
     private final VolumePaths paths;
+    Duration readyTimeout=Duration.ofMinutes(3);
     Path projectsRoot=ProjectFolders.ROOT;
 
     SnapshotService(ServerService servers,ProjectService projects,DockerClient docker,DockerMetrics metrics,
@@ -98,6 +100,22 @@ public class SnapshotService {
         return docker.call("volume","ls","-q","--filter","name="+volume).lines().anyMatch(volume::equals);
     }
 
+    // Databases need a moment after start. Reporting success earlier would make the next seed or connection fail.
+    private void awaitReady(String id) {
+        for(long end=System.nanoTime()+readyTimeout.toNanos();;) {
+            var row=servers.list().get(id);
+            if(row==null || Set.of("exited","dead").contains(row.path("state").asText())) throw new IllegalStateException("The server stopped.");
+            // Custom images have no health check.
+            if(Set.of("","healthy").contains(row.path("health").asText())) return;
+            if(System.nanoTime()>end) throw new IllegalStateException("The server is still starting.");
+            try { Thread.sleep(500); }
+            catch(InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for the server.",e);
+            }
+        }
+    }
+
     /** Runs work on a stopped server and always starts it again if it was running. */
     private void whileStopped(ObjectNode row,Runnable work) {
         String id=row.get("id").asText(),state=row.path("state").asText();
@@ -108,9 +126,9 @@ public class SnapshotService {
         try { work.run(); }
         catch(RuntimeException e) { failure=e; }
         finally { servers.release(id); }
-        if(running) try { servers.action(id,"start"); }
+        if(running) try { servers.action(id,"start"); awaitReady(id); }
         catch(RuntimeException e) {
-            if(failure==null) throw new IllegalStateException("The data is ready, but the server did not start again. Open its logs.",e);
+            if(failure==null) throw new IllegalStateException("The data is ready, but the server is not ready again. Open its logs.",e);
             failure.addSuppressed(e);
         }
         if(failure!=null) throw failure;
