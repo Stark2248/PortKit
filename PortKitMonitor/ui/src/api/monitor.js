@@ -58,6 +58,9 @@ export const restoreSnapshot = (id, snapshot, typedPort, keepCurrent = true) =>
   request(serverPath(id) + '/restore', { confirmed: true, snapshot, typedPort, keepCurrent })
 export const resetData = (id, typedPort, keepCurrent = true) =>
   request(serverPath(id) + '/reset', { confirmed: true, typedPort, keepCurrent })
+export const exportData = (id) => request(serverPath(id) + '/export', {})
+export const importData = (id, file, typedPort, keepCurrent = true) =>
+  request(serverPath(id) + '/import?' + new URLSearchParams({ confirmed: true, typedPort, keepCurrent }), file)
 export const seedServer = (id, file) => request(serverPath(id) + '/seed', file)
 export const listVolumes = () => request('volumes')
 export const recreateVolume = (name) => request('volumes/' + encodeURIComponent(name) + '/recreate', {})

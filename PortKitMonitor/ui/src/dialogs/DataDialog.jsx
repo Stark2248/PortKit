@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import Dialog from '../components/Dialog'
 import Icon from '../components/Icon'
-import { createSnapshot, listVolumes, resetData, restoreSnapshot, seedServer } from '../api/monitor.js'
+import { createSnapshot, exportData, importData, listVolumes, resetData, restoreSnapshot, seedServer } from '../api/monitor.js'
+import { downloadExport } from '../download.js'
 import { canSeed, snapshotsFor } from '../servers.js'
 
 export default function DataDialog({ row, name, close, onChange }) {
@@ -12,6 +13,7 @@ export default function DataDialog({ row, name, close, onChange }) {
   const [typed, setTyped] = useState('')
   const [keep, setKeep] = useState(true)
   const [file, setFile] = useState(null)
+  const [archive, setArchive] = useState(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -42,7 +44,9 @@ export default function DataDialog({ row, name, close, onChange }) {
   const kept = keep ? ' The previous data is in an automatic snapshot.' : ''
   const replace = () => action === 'reset'
     ? run('Resetting…', 'The server now has an empty data volume.' + kept, () => resetData(row.id, typed, keep))
-    : run('Restoring…', 'Restored ' + selected + '.' + kept, () => restoreSnapshot(row.id, selected, typed, keep))
+    : action === 'import'
+      ? run('Checking and loading ' + archive.name + '…', 'Loaded ' + archive.name + '.' + kept, () => importData(row.id, archive, typed, keep))
+      : run('Restoring…', 'Restored ' + selected + '.' + kept, () => restoreSnapshot(row.id, selected, typed, keep))
   return (
     <Dialog aria-labelledby="data-title" busy={!!busy} close={close}>
       <div className="line">
@@ -73,6 +77,14 @@ export default function DataDialog({ row, name, close, onChange }) {
             </form>
           </>
         )}
+        <h3>Move data to another computer</h3>
+        <div className="formrow">
+          <label>Exported data file
+            <input type="file" accept=".gz" onChange={(e) => { setArchive(e.target.files[0] || null); setAction('') }} /></label>
+          <button type="button" disabled={!archive} onClick={() => { setAction('import'); setTyped('') }}>Import…</button>
+          <button type="button" onClick={() => run('Copying data to a file…', 'The browser is saving the file. It holds everything in the database, so keep it private.',
+            async () => downloadExport(await exportData(row.id)))}>Export</button>
+        </div>
         <h3>Restore or reset</h3>
         <div className="formrow">
           <label>Snapshot
@@ -91,7 +103,7 @@ export default function DataDialog({ row, name, close, onChange }) {
               <span>Keep the current data as an automatic snapshot</span>
             </label>
             <label>
-              {action === 'reset' ? 'This empties the server.' : 'This replaces all current data with ' + selected + '.'}
+              {action === 'reset' ? 'This empties the server.' : 'This replaces all current data with ' + (action === 'import' ? archive.name : selected) + '.'}
               {keep ? ' PortKit keeps the last three automatic snapshots.' : ' The current data cannot be recovered.'} Type <b>{row.port}</b> to confirm.
               <input type="text" inputMode="numeric" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
             </label>

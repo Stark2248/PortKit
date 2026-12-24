@@ -176,6 +176,30 @@ public final class PortKit {
         }
     }
 
+    /** The three plain fields of an export reply: a token, a file name and a size. */
+    static String field(String json,String name) {
+        var match=java.util.regex.Pattern.compile("\""+name+"\":\"?([A-Za-z0-9._-]+)").matcher(json);
+        if(!match.find()) throw new IllegalStateException("PortKit Monitor sent an unexpected reply.");
+        return match.group(1);
+    }
+
+    private void exportData(String service,String requested,List<String> fields) throws IOException,InterruptedException {
+        if(!requested.isEmpty() && Files.exists(Path.of(requested))) throw new IOException(requested+" already exists. Choose another file name.");
+        String id=serverId(fields);
+        System.err.println("Copying the data. "+service+" is stopped until this is done...");
+        String reply=send("servers/"+id+"/export","application/json",HttpRequest.BodyPublishers.ofString("{}"),130).body();
+        Path target=(requested.isEmpty()?Path.of(field(reply,"file")):Path.of(requested)).toAbsolutePath();
+        // Written next to the target first, so an interrupted copy never looks like a finished export.
+        Path part=Files.createTempFile(target.getParent(),".portkit-",".part");
+        try {
+            var response=client.send(request("exports/"+field(reply,"token")).GET().build(),HttpResponse.BodyHandlers.ofFile(part));
+            if(response.statusCode()!=200 || Files.size(part)!=Long.parseLong(field(reply,"size")))
+                throw new IOException("The data file did not arrive completely. Try again.");
+            Files.move(part,target);
+        } finally { Files.deleteIfExists(part); }
+        System.out.println("Saved the data of "+service+" to "+target+". It holds everything in the database, so keep it private.");
+    }
+
     /** Reads NAME=value lines of the environment kit. Comments and blank lines are skipped. */
     static Map<String,String> environment(String kit) {
         var result=new LinkedHashMap<String,String>();
@@ -246,17 +270,20 @@ public final class PortKit {
             System.out.println("Saved a snapshot of "+service+". List it with portkit snapshots "+service+".");
             return;
         }
+        boolean restore=action.equals("restore"),load=action.equals("import-data");
+        if(load && !Files.isRegularFile(Path.of(name))) throw new IOException("Cannot find the data file "+name+".");
         System.out.printf("Project  %s%nServer   %s on 127.0.0.1:%s (%s)%n",dir,service,port,preview.body());
-        boolean restore=action.equals("restore");
         var input=new BufferedReader(new InputStreamReader(System.in,UTF_8));
-        if(!confirmReplace(input,(restore?"Replace all current data with snapshot "+name+"?":"Delete all current data and start empty?")
+        if(!confirmReplace(input,(load?"Replace all current data with "+name+"?":restore?"Replace all current data with snapshot "+name+"?":"Delete all current data and start empty?")
             +(keep?" PortKit keeps an automatic snapshot of it first.":" This cannot be undone."),port)) {
             System.out.println("Cancelled. Nothing was changed.");
             return;
         }
-        send(path+action,type,HttpRequest.BodyPublishers.ofString("{\"confirmed\":true,\"typedPort\":"+quote(port)
+        if(load) send(path+"import?confirmed=true&typedPort="+port+"&keepCurrent="+keep,"application/octet-stream",
+            HttpRequest.BodyPublishers.ofFile(Path.of(name)),130);
+        else send(path+action,type,HttpRequest.BodyPublishers.ofString("{\"confirmed\":true,\"typedPort\":"+quote(port)
             +",\"keepCurrent\":"+keep+(restore?",\"snapshot\":"+quote(name):"")+"}"),60);
-        System.out.println(restore?"Restored "+service+" from "+name+".":"Reset "+service+". It starts with an empty data volume.");
+        System.out.println(load?"Loaded "+name+" into "+service+".":restore?"Restored "+service+" from "+name+".":"Reset "+service+". It starts with an empty data volume.");
         if(keep) System.out.println("The previous data is in an automatic snapshot. List it with portkit snapshots "+service+".");
     }
 
@@ -347,6 +374,8 @@ public final class PortKit {
                 portkit restore SERVICE NAME | reset SERVICE  (interactive, replaces data)
                 Both keep the current data as an automatic snapshot. Add --no-snapshot to skip it.
                 portkit seed SERVICE FILE
+                portkit export-data SERVICE [FILE]    Save all data to a file for another computer
+                portkit import-data SERVICE FILE      (interactive, replaces data)
                 portkit run [SERVICES] -- COMMAND
                 Starts the project's services and runs COMMAND with their connection settings.
                 portkit kit [SERVICE] [--framework NAME] [--save]
@@ -386,7 +415,7 @@ public final class PortKit {
             return;
         }
         if(!Set.of("up","start","stop","drop","status","logs","config","down","kit","export",
-            "snapshot","snapshots","restore","reset","seed").contains(action))
+            "snapshot","snapshots","restore","reset","seed","export-data","import-data").contains(action))
             throw new IllegalArgumentException("Unknown command. Run portkit --help.");
         Path dir=Path.of(option(args,"--project",".")).toRealPath();
         if(!Files.isDirectory(dir)) throw new IOException("Choose a project directory.");
@@ -399,7 +428,7 @@ public final class PortKit {
         if((custom!=null || scrape!=null) && (manifest!=null || args.isEmpty()))
             throw new IllegalArgumentException("Use --custom and --scrape with service names in a new project. Edit portkit.json to change them.");
         boolean keep=!args.remove("--no-snapshot");
-        if(!keep && !action.equals("restore") && !action.equals("reset")) throw new IllegalArgumentException("Use --no-snapshot with restore or reset.");
+        if(!keep && !Set.of("restore","reset","import-data").contains(action)) throw new IllegalArgumentException("Use --no-snapshot with restore, reset or import-data.");
         ensureMonitor();
         if(command!=null) System.err.println("Starting the services of "+dir+"...");
         if(action.equals("up") && !args.isEmpty()) {
@@ -432,12 +461,13 @@ public final class PortKit {
             fields.add(param("service",args.removeFirst()));
             logs(serverId(fields),follow);
             return;
-        } else if(Set.of("snapshot","snapshots","restore","reset","seed").contains(action)) {
-            int most=action.equals("snapshots") || action.equals("reset")?1:2,least=action.equals("restore") || action.equals("seed")?2:1;
+        } else if(Set.of("snapshot","snapshots","restore","reset","seed","export-data","import-data").contains(action)) {
+            int most=action.equals("snapshots") || action.equals("reset")?1:2,least=Set.of("restore","seed","import-data").contains(action)?2:1;
             if(args.size()<least || args.size()>most) throw new IllegalArgumentException("Run portkit --help to see how to use "+action+".");
             String service=args.removeFirst(),name=args.isEmpty()?"":args.removeFirst();
             fields.add(param("service",service));
-            if(!action.equals("seed")) data(action,dir,service,name,fields,keep);
+            if(action.equals("export-data")) exportData(service,name,fields);
+            else if(!action.equals("seed")) data(action,dir,service,name,fields,keep);
             else {
                 Path script=Path.of(name);
                 if(!Files.isRegularFile(script)) throw new IOException("Cannot find the seed file "+name+".");

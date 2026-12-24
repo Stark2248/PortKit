@@ -57,7 +57,18 @@ port | pk reset "$service"
 expect none "reset empties the server"
 pk seed "$service" "$project/seed"
 expect 1 "the application user works after a reset"
-for i in 1 2; do port | pk reset "$service" > /dev/null; done
+pk export-data "$service" "$project/data.tar.gz"
+if pk export-data "$service" "$project/data.tar.gz"; then echo "FAILED: an export was overwritten"; exit 1; fi
+pk seed "$service" "$project/more"
+expect 2 "server works after an export"
+head -c 5000 "$project/data.tar.gz" > "$project/damaged.tar.gz"
+if port | pk import-data "$service" "$project/damaged.tar.gz"; then echo "FAILED: a damaged file was accepted"; exit 1; fi
+expect 2 "a damaged file changes nothing"
+port | pk import-data "$service" "$project/data.tar.gz"
+expect 1 "import brings the exported data back"
+pk seed "$service" "$project/more"
+expect 2 "the application user works after an import"
+for i in 1 2 3; do port | pk reset "$service" > /dev/null; done
 [ "$(pk snapshots "$service" | grep -c '^auto-')" = 3 ] && pk snapshots "$service" | grep -q '^first ' || { echo "FAILED: snapshot clean-up"; exit 1; }
 echo "ok: keeps three automatic snapshots and every named one"
 pk down

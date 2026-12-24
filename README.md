@@ -37,6 +37,8 @@ Select **Data** on a server to:
 
 **Saved data** above the server list shows snapshots and the volumes of dropped servers with their size. Recreate a server from its volume, or type the name to delete it permanently. Snapshots are ordinary Docker volumes on this computer. They are no substitute for a backup elsewhere.
 
+**Move data to another computer.** In **Data**, select **Export** to save everything in the volume to one file. On the other computer, create a server of the same service and version, then choose the file and select **Import**. PortKit checks the whole file before it stops the server, and keeps the current data as an automatic snapshot. The file is not encrypted, so store it somewhere private. PostgreSQL, Oracle and SQL Server files only work on the same processor type, for example not from an Apple silicon Mac to an Intel PC. For that, use the database's own dump tool and load the `.sql` file as a seed file.
+
 Servers that share a project folder appear under one heading with **Start all**, **Stop all** and a combined connection kit.
 
 ## Find a Docker image
@@ -368,3 +370,7 @@ Open [the dashboard](http://127.0.0.1:4781/) and check the sentence. In a second
 * **An uploaded release is rejected.** Check the current version, publisher signature, file size and whether the preview has expired. Select the file again before installing.
 
 For command references, see the [CLI README](PortKit/README.md), [monitor README](PortKitMonitor/README.md) and [installer README](installers/README.md). To regenerate the illustrated edition after editing this guide, run `.\docs\build-guide.ps1` in PowerShell 7 on Windows. Review the line ranges in that script whenever the source changes.
+
+## License
+
+PortKit is licensed under the [Apache License 2.0](LICENSE). Docker images that PortKit downloads have their own licenses.

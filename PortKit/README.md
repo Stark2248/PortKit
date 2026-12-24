@@ -159,6 +159,15 @@ An installed `portkit` starts the monitor when it is not running. A copy built f
 
 `restore` and `reset` replace the current data. Type the displayed port to confirm. Any other answer cancels. PortKit first saves the current data as an automatic snapshot and keeps the last three per server. Add `--no-snapshot` to skip that when disk space is short. The old data is then gone.
 
+### Move data to another computer
+
+```powershell
+.\portkit.cmd export-data postgres shop.portkit.tar.gz --project demo
+.\portkit.cmd import-data postgres shop.portkit.tar.gz --project demo
+```
+
+`export-data` stops the server while it copies and never overwrites a file. Without a file name it creates one in the current directory. `import-data` needs a server of the same service and version, asks for the port and first makes an automatic snapshot. The file is not encrypted and holds everything in the database. PostgreSQL, Oracle and SQL Server files only work on the same processor type. `portkit export` is different: it writes a Compose file without data.
+
 ## Manage services
 
 To remove one server, use its service name from portkit.json and select the project folder.

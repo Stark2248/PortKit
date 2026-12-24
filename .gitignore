@@ -33,6 +33,7 @@ portkit.go
 appsettings.PortKit.json
 compose.portkit.yml
 resource-alerts.json
+transfers/
 portkit-autostop.json
 portkit-volumes.json
 portkit-console-ports.json

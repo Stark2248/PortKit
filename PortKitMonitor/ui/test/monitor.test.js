@@ -183,6 +183,12 @@ test('data actions send the typed confirmation to one server or volume', async (
   await api.getProjectKit('/demo', 'go')
   await api.seedServer('a', file)
   await api.listVolumes()
+  await api.exportData('a')
+  await api.importData('a', file, '5432')
+  assert.equal(calls[9].path, '/api/servers/a/export')
+  assert.equal(calls[10].path, '/api/servers/a/import?confirmed=true&typedPort=5432&keepCurrent=true')
+  assert.equal(calls[10].body, file)
+  assert.equal(calls[10].headers['X-PortKit'], 'monitor')
   const seed = calls[7]
   assert.equal(seed.path, '/api/servers/a/seed')
   assert.equal(seed.body, file)

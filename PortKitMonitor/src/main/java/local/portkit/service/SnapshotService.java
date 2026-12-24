@@ -26,6 +26,14 @@ public class SnapshotService {
     static final String RESTORE="set -e; trap 'rm -rf "+STAGE+"' EXIT; rm -rf "+STAGE+"; mkdir "+STAGE+"; cp -a /from/. "+STAGE+"/; "
         +"find /to -mindepth 1 -maxdepth 1 ! -name .portkit-restore -exec rm -rf {} +; "
         +"find "+STAGE+" -mindepth 1 -maxdepth 1 -exec mv {} /to/ ';'";
+    // The archive holds portkit-export.json first, then the volume as "data".
+    static final String EXPORT="set -e; printf '%s' \"$1\" > /export/"+DataArchive.META+"; exec tar -czf - -C /export "+DataArchive.META+" data";
+    static final String IMPORT="set -e; trap 'rm -rf "+STAGE+"' EXIT; rm -rf "+STAGE+"; mkdir "+STAGE+"; "
+        +"tar -xzf - --numeric-owner -C "+STAGE+"; [ -d "+STAGE+"/data ]; "
+        +"find /to -mindepth 1 -maxdepth 1 ! -name .portkit-restore -exec rm -rf {} +; "
+        +"find "+STAGE+"/data -mindepth 1 -maxdepth 1 -exec mv {} /to/ ';'";
+    // Their files depend on the processor type, unlike those of the other services.
+    private static final Set<String> NATIVE=Set.of("postgres","pgvector","oracle","sqlserver");
     static final String RESET="find /to -mindepth 1 -maxdepth 1 -exec rm -rf {} +";
     private static final Pattern NAME=Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,39}");
     private static final Pattern VOLUME=Pattern.compile("portkit-snap-[0-9a-f]{12}-[a-z][A-Za-z0-9._-]{1,90}");
@@ -81,12 +89,14 @@ public class SnapshotService {
     }
 
     // Measured inside Docker, because its disk is often a virtual machine with its own limit.
-    private void checkSpace(String... sources) {
+    private void checkSpace(String... sources) { checkSpace(0,true,sources); }
+
+    private void checkSpace(long bytes,boolean copy,String... sources) {
         try {
-            long needed=65536,free=Long.MAX_VALUE;
+            long needed=65536+bytes/1024*11/10,free=Long.MAX_VALUE;
             for(String source:sources) {
                 String[] kib=helper("du -sk /from | cut -f1; df -Pk /from | tail -1 | awk '{print $4}'",source+":/from:ro").strip().split("\\s+");
-                needed+=Long.parseLong(kib[0])*11/10;
+                if(copy) needed+=Long.parseLong(kib[0])*11/10;
                 free=Math.min(free,Long.parseLong(kib[1]));
             }
             if(free<needed) throw new IllegalStateException("Docker needs about "+needed/1024+" MiB free for this copy and has "
@@ -195,15 +205,65 @@ public class SnapshotService {
         String source=snapshotVolume(row,name);
         if(!exists(source)) throw new IllegalArgumentException("No snapshot named "+name+" exists for this server.");
         var labels=snapshotLabels(source);
-        String saved=labels.path("io.portkit.snapshot-image").asText(),current=image(id);
-        if(!ServiceCatalog.volumePart(row).equals(labels.path("io.portkit.snapshot-service").asText()))
-            throw new IllegalStateException("This snapshot belongs to another server. Nothing was changed.");
-        if(!saved.equals(current) && (major(saved).isEmpty() || !major(saved).equals(major(current))))
-            throw new IllegalStateException("This snapshot was made with "+saved+" and the server runs "+current+". Nothing was changed.");
+        String current=image(id);
+        requireSame(row,"snapshot",labels.path("io.portkit.snapshot-service").asText(),labels.path("io.portkit.snapshot-image").asText(),current);
         String volume=servers.verifiedVolume(row);
         docker.ensureImage(COPY_IMAGE);
         if(keep) checkSpace(source,volume); else checkSpace(source);
         replace(row,volume,current,keep,source,()->helper(RESTORE,source+":/from:ro",volume+":/to"));
+        return inventory();
+    }
+
+    private static void requireSame(ObjectNode row,String what,String part,String saved,String current) {
+        if(!ServiceCatalog.volumePart(row).equals(part))
+            throw new IllegalStateException("This "+what+" belongs to another service or version ("+printable(part)+"). Nothing was changed.");
+        if(!saved.equals(current) && (major(saved).isEmpty() || !major(saved).equals(major(current))))
+            throw new IllegalStateException("This "+what+" was made with "+printable(saved)+" and the server runs "+current+". Nothing was changed.");
+    }
+
+    // These values can come from a file that somebody else made.
+    private static String printable(String text) {
+        String clean=text.replaceAll("[^A-Za-z0-9._:/@-]","");
+        return clean.isEmpty()?"an unknown image":clean.substring(0,Math.min(clean.length(),120));
+    }
+
+    private String architecture() { return docker.call("version","--format","{{.Server.Arch}}").strip(); }
+
+    /** Writes a server's data to a file that works on another computer. Returns the suggested file name. */
+    synchronized String export(String id,Path target) {
+        var row=server(id);
+        String part=ServiceCatalog.volumePart(row),volume=servers.verifiedVolume(row);
+        String meta=json.createObjectNode().put("format",1).put("service",part).put("image",image(id))
+            .put("arch",architecture()).put("created",java.time.Instant.now().toString()).toString();
+        docker.ensureImage(COPY_IMAGE);
+        whileStopped(row,()->{
+            if(!docker.drain(target,"run","--rm","--pull","never","--network","none","-v",volume+":/export/data:ro",COPY_IMAGE,"sh","-c",EXPORT,"sh",meta))
+                throw new IllegalStateException("Could not copy the data to a file. The server's own data is unchanged.");
+        });
+        // A file that cannot be imported again is worse than an error now.
+        try { DataArchive.inspect(target,json); }
+        catch(IllegalArgumentException e) { throw new IllegalStateException("The exported file is not complete. Try again. The server's own data is unchanged.",e); }
+        return part+"-"+LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))+".portkit.tar.gz";
+    }
+
+    /** Replaces a server's data with an exported file. The whole file is checked before the server stops. */
+    synchronized ArrayNode load(String id,Path file,String typedPort,boolean keep) {
+        var row=confirmed(id,typedPort);
+        var info=DataArchive.inspect(file,json);
+        String current=image(id),arch=info.meta().path("arch").asText();
+        requireSame(row,"file",info.meta().path("service").asText(),info.meta().path("image").asText(),current);
+        if(NATIVE.contains(row.path("service").asText()) && !arch.equals(architecture()))
+            throw new IllegalStateException("This file comes from a computer with another processor type ("+printable(arch)
+                +"). These database files are not portable between processors. Use the database's own dump tool, and load a .sql file with seed. Nothing was changed.");
+        String volume=servers.verifiedVolume(row);
+        docker.ensureImage(COPY_IMAGE);
+        checkSpace(info.bytes(),keep,volume);
+        replace(row,volume,current,keep,"",()->{
+            try(var input=Files.newInputStream(file)) {
+                if(docker.feed("data file",input,"run","--rm","-i","--pull","never","--network","none","-v",volume+":/to",COPY_IMAGE,"sh","-c",IMPORT).exit()!=0)
+                    throw new IllegalStateException("Could not unpack the data file."+(keep?" The previous data is in an automatic snapshot.":""));
+            } catch(IOException e) { throw new IllegalStateException("Could not read the data file. The server's own data is unchanged.",e); }
+        });
         return inventory();
     }
 

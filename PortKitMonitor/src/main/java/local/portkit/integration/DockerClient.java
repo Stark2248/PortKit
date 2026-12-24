@@ -84,7 +84,31 @@ public class DockerClient {
     public record Fed(int exit,String errors) {}
 
     /** Streams input to a command in a container. Its errors describe the caller's own script. */
-    public Fed feed(InputStream input,String... args) {
+    public Fed feed(InputStream input,String... args) { return feed("seed file",input,args); }
+
+    /** Writes a command's output straight to a file, because data can be larger than memory. */
+    public boolean drain(Path output,String... args) {
+        var command=new ArrayList<>(List.of("docker"));
+        command.addAll(List.of(args));
+        Process process=null;
+        try {
+            process=new ProcessBuilder(command).redirectOutput(output.toFile()).start();
+            process.getOutputStream().close();
+            var errors=read(process.getErrorStream(),line->{});
+            if(!process.waitFor(60,TimeUnit.MINUTES)) throw new IllegalStateException("Copying the data took more than 60 minutes and was stopped.");
+            errors.get(5,TimeUnit.SECONDS);
+            return process.exitValue()==0;
+        } catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Docker request interrupted.");
+        } catch(IOException|ExecutionException|TimeoutException e) {
+            throw new IllegalStateException("The data was not copied completely. Check the Docker engine and the free disk space on this computer.",e);
+        } finally {
+            if(process!=null && process.isAlive()) process.destroy();
+        }
+    }
+
+    public Fed feed(String what,InputStream input,String... args) {
         var command=new ArrayList<>(List.of("docker"));
         command.addAll(List.of(args));
         Process process=null;
@@ -99,7 +123,7 @@ public class DockerClient {
                 return null;
             });
             Thread.startVirtualThread(writer);
-            if(!process.waitFor(30,TimeUnit.MINUTES)) throw new IllegalStateException("Loading the seed file took more than 30 minutes and was stopped.");
+            if(!process.waitFor(30,TimeUnit.MINUTES)) throw new IllegalStateException("Loading the "+what+" took more than 30 minutes and was stopped.");
             output.get(5,TimeUnit.SECONDS);
             if(process.exitValue()==0) writer.get(5,TimeUnit.SECONDS);
             return new Fed(process.exitValue(),errors.get(5,TimeUnit.SECONDS));
@@ -107,7 +131,7 @@ public class DockerClient {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Docker request interrupted.");
         } catch(IOException|ExecutionException|TimeoutException e) {
-            throw new IllegalStateException("The seed file was not sent completely. Check the Docker engine and try again.",e);
+            throw new IllegalStateException("The "+what+" was not sent completely. Check the Docker engine and try again.",e);
         } finally {
             if(process!=null && process.isAlive()) process.destroy();
         }
