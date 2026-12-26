@@ -56,10 +56,16 @@ Developer application ────── 127.0.0.1:<host port> ─────�
 - Auto-stop is opt-in for managed services (30, 60, 240, or 480 minutes) and resets on open connections or incoming traffic.
 - Closing the browser leaves the monitor running; **Exit Monitor** shuts down the backend while containers keep their state.
 
+#### Shared workspace lifecycle
+
+`WorkspaceService` stores many-to-many links by Docker container ID. New links protect a server. Start all reclaims visible members and starts stopped containers. Stop all releases visible members and stops a container only after every linked workspace has released it. The backend serializes these actions with membership changes. Workspace demand is explicit. Direct server actions and idle timers operate independently.
+
 ### 4. Resource Monitoring & Alerts
 
 - `ResourceMonitor` samples managed containers via `DockerMetrics`.
-- Metrics (CPU % per core, memory MiB, disk MiB) stay in memory for up to 24 hours.
+- Live graphs use 10-second samples in memory for up to 24 hours. Disk scans normally run every five minutes.
+- `UsageStore` saves daily records per container. `ServiceUsage` aggregates rolling windows up to 30 days, excluding Monitor downtime and intervals over 20 seconds. Global totals use Docker IDs so shared services count once.
+- The memory budget triggers alerts. See [planned resource management](../task.md#resource-management-roadmap) for proposed automation.
 - `ResourceAlerts` evaluates warning/critical thresholds and delays independently of the browser and persists rules/events in `resource-alerts.json`.
 
 ### 5. Snapshots, Data Export & Import
@@ -75,11 +81,12 @@ PortKit has **no application database**. It persists small JSON files and delega
 | --- | --- | --- |
 | Dashboard project manifest | `<monitor-dir>/projects/<service>-<port>/portkit.json` | Records service intent (including after failed startup) |
 | CLI project manifest | `<project-dir>/portkit.json` | Groups project services; resolved path drives Compose identity |
-| Auto-stop settings | `<monitor-dir>/portkit-autostop.json` | Persists opt-in idle timers across monitor restarts |
+| Auto-stop settings | `<monitor-dir>/portkit-autostop.json` | Persists idle preferences. Countdown restarts with Monitor |
 | Volume map | `<monitor-dir>/portkit-volumes.json` | Maps Compose project identity to its folder |
 | Console ports | `<monitor-dir>/portkit-console-ports.json` | Keeps companion/console ports stable |
 | Resource alerts | `<monitor-dir>/resource-alerts.json` | Alert rules (keyed by container ID), active events, bounded history |
-| Project workspaces | `<monitor-dir>/portkit-workspaces.json` | User-defined workspaces (name, description, color, assigned container IDs) |
+| Project workspaces | `<monitor-dir>/portkit-workspaces.json` | User-defined workspaces (name, description, color, assigned and released container IDs) |
+| Usage history | `<monitor-dir>/usage-history/` | Daily binary files by container ID. Expired whole UTC days are pruned during sampling |
 | Service data | Docker named volumes | Persistent data; retained on drop by default |
 | Snapshots | `portkit-snap-*` Docker volumes | Named (never auto-pruned) and automatic backups |
 | Transfer staging | `<monitor-dir>/transfers/` | Short-lived archive files for export/import |

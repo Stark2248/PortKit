@@ -10,11 +10,11 @@ PortKit runs development dependencies on a local Docker engine. A developer can 
 
 This is one [GitHub repository](https://github.com/Stark2248/PortKit) containing the Java CLI, Spring Boot monitor, React dashboard, installers and documentation. The repository was public at the last GitHub check. The root has an Apache 2.0 [license](LICENSE). Verify current state with Git before making changes.
 
-- **Last observed checkout** — `main` at `3359a7a` includes the collaborator's three merged PRs and [.github/CODEOWNERS](.github/CODEOWNERS). Earlier notes describing PRs 2 and 3 as open are obsolete.
-- **Windows compatibility** — [PortKit/build.ps1](PortKit/build.ps1) locates the JDK packaging tool when Oracle's Windows PATH shim omits it. [ProjectFoldersTest.java](PortKitMonitor/src/test/java/local/portkit/service/ProjectFoldersTest.java) isolates the symlink check so missing Windows privileges skip just that case.
-- **Release state** — The base installer is 1.2.2. Local signed updates in `installers/dist/` include 1.2.15 (monitoring), 1.2.16 (collaborator features) and 1.2.17 (notes say “Test Release”). Both 1.2.16 and 1.2.17 passed signature verification. Check the dashboard header or installed `portkit --version` for the active version. The development JAR name `monitor-1.0.jar` comes from Maven.
-- **Last validation** — The 1.2.16 build passed 30 React tests and 96 Java tests, with 12 Java tests skipped. The collaborator's GitHub run passed four live database jobs. Its macOS job was cancelled. A full local database transfer test was not completed. Recheck CI for the commit you work on.
-- **Next work** — No feature is currently assigned. Project workspaces, an opt-in wake-on-connection proxy, usage-based sleeping and automatic GitHub release numbering were discussed only. Existing project grouping, alerts and idle shutdown already work. The memory budget alerts users and does not enforce a hard limit.
+- **Branch snapshot** — [PR #6](https://github.com/Stark2248/PortKit/pull/6) proposes `codex/service-usage-statistics` at `9fa02ad` against `feat/project-workspaces` at `767214d`. Check GitHub for merge status before assuming these changes are on main.
+- **Release state** — The installer baseline is 1.2.2. Check the installed dashboard or `portkit --version` for the active version and [release steps](instruction.md#package-a-requested-release) for version selection. A local package does not establish what has been distributed.
+- **Last validation** — During feature development 32 UI tests passed and the React bundle built. The backend run before adding the opt-in Kafka test had 103 passes and 12 skips. The separate live Docker test passed with the same broker delivering a message after the first workspace stopped, then exiting after the second.
+- **Next work** — See [task.md](task.md). Current auto-stop uses a configured idle interval. The global budget raises alerts only. Automatic reclamation, a wake-up proxy and predictive pre-warming are planned.
+- **Build platforms** — PowerShell 7 supports signing updates on Windows, macOS and Linux. Generating Windows MSI packages requires a Windows host. See [installer builds](installers/README.md#rebuilding-installers).
 
 For build commands, test selection, and release procedures, see [instruction.md](instruction.md). For a longer example with source screenshots, open [PortKit-guide.html](PortKit-guide.html).
 
@@ -99,7 +99,7 @@ Closing the browser leaves the monitor running. **Exit Monitor** stops the backe
 
 ## Resource monitoring
 
-[ResourceMonitor](PortKitMonitor/src/main/java/local/portkit/service/ResourceMonitor.java) samples managed containers through [DockerMetrics](PortKitMonitor/src/main/java/local/portkit/integration/DockerMetrics.java). The dashboard reads `GET /api/resources` and `GET /api/resources/{id}/history?minutes=15`. Use `all` for the combined scope. CPU measures percentage points per core, and memory and disk use MiB. Samples are held in memory for up to 24 hours.
+[ResourceMonitor](PortKitMonitor/src/main/java/local/portkit/service/ResourceMonitor.java) samples managed containers through [DockerMetrics](PortKitMonitor/src/main/java/local/portkit/integration/DockerMetrics.java). The dashboard reads `GET /api/resources` and `GET /api/resources/{id}/history?minutes=15`. Use `all` for the combined scope. CPU measures percentage points per core, and memory and disk use MiB. Live graphs use up to 24 hours in memory. The separate usage endpoint reads up to 30 days from local files.
 
 `POST /api/resources/{id}/alerts` configures warning and critical levels plus a delay. The global memory budget maps to the critical memory level. [ResourceAlerts](PortKitMonitor/src/main/java/local/portkit/service/ResourceAlerts.java) stores rules, active events and a bounded event history in `resource-alerts.json` in the monitor working directory. Rules are keyed by container ID. The monitor evaluates alerts independently of the browser. See [resource graphs and alerts](README.md#resource-graphs-and-alerts).
 

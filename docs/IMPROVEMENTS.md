@@ -1,6 +1,6 @@
 # PortKit: ranked improvements
 
-Proposal for review, based on commit `f7b31e0` (PortKit 1.2.15). No code has been changed yet.
+> Historical review of `f7b31e0` (PortKit 1.2.15). Its findings and test counts describe that revision. Several proposals have since shipped in source, including snapshots, version selection and configurable idle timers. Use [task.md](../task.md) for current priorities.
 
 ## For the reviewing tool
 

@@ -39,9 +39,7 @@ From `PortKitMonitor/src/main/resources/application.properties`:
 
 ## Supported Operating Systems
 
-- **Windows** (x64; bundled Java runtime in installer)
-- **macOS** (bundled Java runtime in installer)
-- **Linux** (bundled Java runtime in installer)
+- Windows, macOS and glibc Linux each have x64 and aarch64 installer targets with a bundled Java 21 runtime. See [runtime pins](../installers/runtimes.json).
 - Service container architecture support varies by upstream image (e.g., SQL Server requires Linux x86-64).
 
 ## Distribution & Update Format
