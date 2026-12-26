@@ -1,8 +1,25 @@
-import React from 'react'
+import React, { useState } from 'react'
 import Icon from './Icon'
 import { isDatabase, isStopped } from '../servers.js'
 import { ResourceStrip } from './ResourceStrip'
-export default function ServerRow({ server: r, name, busy, offline, perform, onConnect, onLogs, onDrop, onData, metrics, alerts, onMetrics }) {
+export default function ServerRow({
+  server: r,
+  name,
+  busy,
+  offline,
+  perform,
+  onConnect,
+  onLogs,
+  onDrop,
+  onData,
+  metrics,
+  alerts,
+  onMetrics,
+  workspaces = [],
+  workspaceId = '',
+  onMoveWorkspace,
+}) {
+  const [dragging, setDragging] = useState(false)
   const running = r.state === 'running',
     stopped = isStopped(r.state)
   const restarting = busy === 'restart:' + r.id
@@ -13,15 +30,48 @@ export default function ServerRow({ server: r, name, busy, offline, perform, onC
     : stopped
       ? 'Stopped'
       : r.state
+  const canDrag = !!onMoveWorkspace && !busy
+  const linked = workspaces.filter(ws => ws.serverIds.includes(r.id))
+  const shared = linked.length > 1
+  const affected = shared ? ' This affects all linked workspaces: ' + linked.map(ws => ws.name).join(', ') + '.' : ''
+  const released = linked.find(ws => ws.id === workspaceId)?.releasedIds?.includes(r.id)
   return (
-    <article className="grid">
+    <article
+      className={'grid' + (dragging ? ' dragging' : '')}
+      draggable={canDrag}
+      onDragStart={(e) => {
+        setDragging(true)
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/portkit-server', r.id)
+        e.dataTransfer.setData('text/plain', r.id)
+      }}
+      onDragEnd={() => setDragging(false)}
+    >
       <div className="identity">
+        {workspaces.length > 0 && (
+          <span className="drag-handle" title="Drag to a workspace" aria-hidden="true">⋮⋮</span>
+        )}
         <span className={'badge ' + r.service}>
           <Icon name={isDatabase(r.service) || ['mysql', 'mongodb'].includes(r.service) ? 'db' : 'logo'} />
         </span>
         <div>
           <strong>{name}{r.version && ' ' + r.version}</strong>
           <small title={r.dir}>{r.project}</small>
+          {workspaces.length > 0 && onMoveWorkspace && (
+            <details className="workspace-select">
+              <summary aria-label={'Manage workspaces for ' + name + ' on port ' + r.port}>
+                {shared ? 'Shared · ' + linked.length + ' workspaces' : 'Workspaces'}
+              </summary>
+              {workspaces.map(ws => (
+                <label key={ws.id}>
+                  <input type="checkbox" checked={ws.serverIds.includes(r.id)} disabled={!!busy || !!offline}
+                    onChange={e => onMoveWorkspace(r.id, ws.id, !e.target.checked)} />
+                  {ws.name}{ws.releasedIds?.includes(r.id) ? ' (released)' : ''}
+                </label>
+              ))}
+            </details>
+          )}
+          {running && released && <small>Released here · Start all to rejoin</small>}
         </div>
       </div>
       <code className="port">{r.port}</code>
@@ -76,7 +126,7 @@ export default function ServerRow({ server: r, name, busy, offline, perform, onC
           aria-label={'Restart ' + name + ' on port ' + r.port}
           title={running ? 'Restart this server' : 'Start the server before restarting it'}
           onClick={() => {
-            if (confirm('Restart ' + name + ' on port ' + r.port + '? Connected clients will disconnect.'))
+            if (confirm('Restart ' + name + ' on port ' + r.port + '?' + affected + ' Connected clients will disconnect.'))
               perform(r, 'restart')
           }}
         >
@@ -90,7 +140,7 @@ export default function ServerRow({ server: r, name, busy, offline, perform, onC
             if (
               !running ||
               confirm(
-                'Stop ' + name + ' on port ' + r.port + '? Connected clients will disconnect.',
+                'Stop ' + name + ' on port ' + r.port + '?' + affected + ' Connected clients will disconnect.',
               )
             )
               perform(r, running ? 'stop' : 'start')

@@ -1,5 +1,27 @@
 # PortKit Monitor
 
+### Sharing services across workspaces
+
+Open **Workspaces** on a server and check each workspace that needs it. Dragging to another workspace also adds a link. Uncheck one workspace to unlink it, or drag to **Unassigned** to remove every link. A shared Kafka broker appears in both connection kits with the same port. The dashboard totals count the container once.
+
+Each new link initially protects the server. **Stop all** releases the visible services for that workspace and stops only those no other workspace still needs. **Start all** reclaims them and starts stopped containers. For example, stopping Orders leaves Kafka running for Notifications. Stopping Notifications next stops Kafka too. These choices survive Monitor restarts. Clear filters first to include every workspace member.
+
+PortKit uses these explicit workspace choices to track demand. It cannot identify which application owns a network connection. Individual server Stop, Restart, Drop and idle auto-stop still act on the whole container.
+
+To test this with Docker, run the following from the repository root (use `mvn.cmd` on Windows). The opt-in test uses a temporary workspace file and a separate Kafka Compose project. It sends an order, stops the producer workspace, consumes the order from the same broker, then checks that the last workspace stop shuts down Kafka. It removes the test project and volume afterward. Kafka images may be downloaded or built.
+
+```sh
+mvn -f PortKitMonitor/pom.xml "-Dshared.kafka.docker.test=true" "-Dtest=SharedKafkaDockerTest" test
+```
+
+### Service usage statistics
+
+In a workspace, expand a server and select **Metrics → Usage**. Choose 5 minutes, 15 minutes, 1 hour, 24 hours, 7 days or 30 days. Each server has its own estimated runtime, observed starts, last running sample, average and peak CPU and memory, and peak disk usage. These statistics measure container activity. They cannot tell how many requests an application made.
+
+Monitor samples roughly every 10 seconds. A start counts when a stopped sample is followed by a running sample. Short restarts can be missed. Intervals over 20 seconds and gaps between Monitor sessions are excluded. Missing readings are excluded from averages. Disk includes storage retained while stopped.
+
+Usage survives Monitor restarts. Each Docker container ID gets separate daily files in `usage-history/` under the Monitor data directory (working directory in development). Recreating a container starts fresh history. Continuous sampling uses about 5.2 MiB per container over 30 days. The summary uses a rolling cutoff and Monitor removes expired whole UTC days when sampling. Live graphs remain in memory for up to 24 hours.
+
 For a guided walkthrough from the React form to the running Docker container, start with the [illustrated PortKit code tour](../README.md).
 
 For end users, use the [offline installers](../installers/README.md). They include Java and the compiled dashboard. The instructions below cover standalone JARs and source builds.
