@@ -22,7 +22,7 @@ export default function WorkspaceDialog({ workspace, busy, onSave, onDelete, clo
   }
 
   async function handleDelete() {
-    if (!confirm('Delete workspace "' + workspace.name + '"? Assigned servers will move to Unassigned and Docker data will be kept.')) return
+    if (!confirm('Delete workspace "' + workspace.name + '"? Other workspace links, servers and Docker data will be kept.')) return
     setError('')
     try {
       await onDelete(workspace.id)

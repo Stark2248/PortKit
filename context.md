@@ -1,5 +1,9 @@
 # PortKit project context
 
+**Shared services** — Workspace membership is additive. `WorkspaceService` serializes membership and lifecycle changes, persists released server IDs in `portkit-workspaces.json`, and checks other memberships before stopping a container. See [shared services](PortKitMonitor/README.md#sharing-services-across-workspaces).
+
+**Service usage** — Per-server **Metrics → Usage** shows runtime and resource summaries. `UsageStore` persists `ResourceMonitor` samples locally by container ID. `ServiceUsage` aggregates up to 30 days on demand without extra Docker calls. See [usage semantics](PortKitMonitor/README.md#service-usage-statistics).
+
 PortKit runs development dependencies on a local Docker engine. A developer can start a server, get the connection settings for an application, and manage the container from a browser or Java CLI. The application connects directly to the published Docker port. PortKit does not proxy application traffic.
 
 ## Handoff snapshot

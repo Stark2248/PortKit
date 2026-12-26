@@ -237,7 +237,7 @@ export default function ServerList({
           return (
             <ProjectGroup
               key={'workspace:' + group.workspaceId}
-              group={group}
+              group={{ ...group, releasedIds: wsObj.releasedIds || [] }}
               busy={busy}
               offline={offline}
               metrics={summarizeMetrics(group.rows, resources?.current)}
@@ -306,7 +306,8 @@ export default function ServerList({
         name={title(row)}
         busy={busy}
         offline={offline}
-        perform={perform}
+        perform={(r, action, body) => workspaceId && action === 'start'
+          ? onAll([r], action, workspaceId) : perform(r, action, body)}
         onConnect={() => onConnect(row)}
         onLogs={() => onLogs(row)}
         onDrop={() => onDrop(row)}

@@ -69,7 +69,7 @@ function Dashboard({ onExit }) {
           onMetrics={(row) => setModal({ type: 'metrics', row })}
           rows={rows}
           title={title}
-          busy={busy}
+          busy={busy || ws.saving}
           offline={offline}
           perform={perform}
           key={inventoryVersion}
@@ -77,7 +77,7 @@ function Dashboard({ onExit }) {
           onLogs={(row) => setModal({ type: 'logs', row })}
           onDrop={(row) => setModal({ type: 'drop', row })}
           onData={(row) => setModal({ type: 'data', row })}
-          onAll={performAll}
+          onAll={(rows, action, id) => performAll(rows, action, id, ws.reload)}
           onKit={(group) => setModal({ type: 'kit', group })}
           workspaces={ws.workspaces}
           onNewWorkspace={() => setModal({ type: 'workspace' })}
@@ -115,6 +115,7 @@ function Dashboard({ onExit }) {
       {modal?.type === 'exit' && <ExitDialog launcher={launcher} close={close} onExit={() => onExit(launcher)} />}
       {modal?.type === 'drop' && (
         <DropDialog
+          workspaces={ws.workspaces.filter(w => w.serverIds.includes(modal.row.id))}
           row={modal.row}
           name={title(modal.row)}
           close={close}

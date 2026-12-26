@@ -31,6 +31,10 @@ export default function ServerRow({
       ? 'Stopped'
       : r.state
   const canDrag = !!onMoveWorkspace && !busy
+  const linked = workspaces.filter(ws => ws.serverIds.includes(r.id))
+  const shared = linked.length > 1
+  const affected = shared ? ' This affects all linked workspaces: ' + linked.map(ws => ws.name).join(', ') + '.' : ''
+  const released = linked.find(ws => ws.id === workspaceId)?.releasedIds?.includes(r.id)
   return (
     <article
       className={'grid' + (dragging ? ' dragging' : '')}
@@ -54,19 +58,20 @@ export default function ServerRow({
           <strong>{name}{r.version && ' ' + r.version}</strong>
           <small title={r.dir}>{r.project}</small>
           {workspaces.length > 0 && onMoveWorkspace && (
-            <select
-              className="workspace-select"
-              aria-label={'Workspace for ' + name + ' on port ' + r.port}
-              disabled={!!busy}
-              value={workspaceId}
-              onChange={(e) => onMoveWorkspace(r.id, e.target.value || null)}
-            >
-              <option value="">Unassigned</option>
-              {workspaces.map((ws) => (
-                <option key={ws.id} value={ws.id}>{ws.name}</option>
+            <details className="workspace-select">
+              <summary aria-label={'Manage workspaces for ' + name + ' on port ' + r.port}>
+                {shared ? 'Shared · ' + linked.length + ' workspaces' : 'Workspaces'}
+              </summary>
+              {workspaces.map(ws => (
+                <label key={ws.id}>
+                  <input type="checkbox" checked={ws.serverIds.includes(r.id)} disabled={!!busy || !!offline}
+                    onChange={e => onMoveWorkspace(r.id, ws.id, !e.target.checked)} />
+                  {ws.name}{ws.releasedIds?.includes(r.id) ? ' (released)' : ''}
+                </label>
               ))}
-            </select>
+            </details>
           )}
+          {running && released && <small>Released here · Start all to rejoin</small>}
         </div>
       </div>
       <code className="port">{r.port}</code>
@@ -121,7 +126,7 @@ export default function ServerRow({
           aria-label={'Restart ' + name + ' on port ' + r.port}
           title={running ? 'Restart this server' : 'Start the server before restarting it'}
           onClick={() => {
-            if (confirm('Restart ' + name + ' on port ' + r.port + '? Connected clients will disconnect.'))
+            if (confirm('Restart ' + name + ' on port ' + r.port + '?' + affected + ' Connected clients will disconnect.'))
               perform(r, 'restart')
           }}
         >
@@ -135,7 +140,7 @@ export default function ServerRow({
             if (
               !running ||
               confirm(
-                'Stop ' + name + ' on port ' + r.port + '? Connected clients will disconnect.',
+                'Stop ' + name + ' on port ' + r.port + '?' + affected + ' Connected clients will disconnect.',
               )
             )
               perform(r, running ? 'stop' : 'start')

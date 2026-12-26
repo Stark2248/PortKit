@@ -2,6 +2,7 @@ target/
 ui/node_modules/
 projects/
 resource-alerts.json
+usage-history/
 *.log
 src/main/resources/static/app.js
 src/main/resources/static/app.css
