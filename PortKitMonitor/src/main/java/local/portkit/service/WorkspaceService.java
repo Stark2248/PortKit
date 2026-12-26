@@ -15,7 +15,8 @@ import java.util.*;
  */
 @Service
 public class WorkspaceService {
-    public record Workspace(String id, String name, String description, String color, List<String> serverIds) {}
+    public record Workspace(String id, String name, String description, String color, List<String> serverIds,
+                            Set<String> releasedIds) {}
     public record WorkspaceRequest(String name, String description, String color) {}
     record Stored(List<Workspace> workspaces) {}
 
@@ -47,8 +48,10 @@ public class WorkspaceService {
                     if (ws == null || ws.id() == null || ws.id().isBlank() || ws.name() == null || ws.name().isBlank()) continue;
                     var ids = ws.serverIds() == null ? new ArrayList<String>() : new ArrayList<>(new LinkedHashSet<>(
                         ws.serverIds().stream().filter(Objects::nonNull).filter(s -> !s.isBlank()).toList()));
+                    var released = ws.releasedIds() == null ? new HashSet<String>() : new HashSet<>(ws.releasedIds());
+                    released.retainAll(ids);
                     workspaces.add(new Workspace(ws.id(), ws.name().trim(), cleanDescription(ws.description()),
-                        cleanColor(ws.color()), ids));
+                        cleanColor(ws.color()), ids, released));
                 }
             }
         } catch (IOException | RuntimeException ignored) {
@@ -70,6 +73,9 @@ public class WorkspaceService {
                 Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
+            // Never use unsaved removals to decide that a shared container can stop.
+            workspaces.clear();
+            load();
             throw new IllegalStateException("Could not save workspaces. Check write access to the monitor data folder.");
         } finally {
             if (temp != null) {
@@ -80,7 +86,7 @@ public class WorkspaceService {
 
     public synchronized List<Workspace> list() {
         return workspaces.stream()
-            .map(ws -> new Workspace(ws.id(), ws.name(), ws.description(), ws.color(), List.copyOf(ws.serverIds())))
+            .map(WorkspaceService::copy)
             .toList();
     }
 
@@ -92,7 +98,7 @@ public class WorkspaceService {
             name,
             cleanDescription(request.description()),
             cleanColor(request.color()),
-            new ArrayList<>()
+            new ArrayList<>(), new HashSet<>()
         );
         workspaces.add(ws);
         save();
@@ -109,7 +115,7 @@ public class WorkspaceService {
             name,
             cleanDescription(request.description()),
             cleanColor(request.color()),
-            new ArrayList<>(existing.serverIds())
+            new ArrayList<>(existing.serverIds()), new HashSet<>(existing.releasedIds())
         );
         workspaces.set(index, updated);
         save();
@@ -123,6 +129,10 @@ public class WorkspaceService {
     }
 
     public synchronized List<Workspace> assign(String serverId, String workspaceId) {
+        return assign(serverId, workspaceId, false);
+    }
+
+    public synchronized List<Workspace> assign(String serverId, String workspaceId, boolean remove) {
         if (serverId == null || serverId.isBlank()) {
             throw new IllegalArgumentException("Select a server to assign.");
         }
@@ -131,14 +141,56 @@ public class WorkspaceService {
         if (workspaceId != null && !workspaceId.isBlank()) {
             target = workspaces.get(indexOf(workspaceId.trim()));
         }
+        if (remove && target == null) throw new IllegalArgumentException("Select a workspace to unlink.");
         for (var ws : workspaces) {
-            ws.serverIds().remove(cleanServerId);
-        }
-        if (target != null) {
-            target.serverIds().add(cleanServerId);
+            if (target != null && ws != target) continue;
+            if (target == null || remove) {
+                ws.serverIds().remove(cleanServerId);
+                ws.releasedIds().remove(cleanServerId);
+            } else if (!ws.serverIds().contains(cleanServerId)) {
+                ws.serverIds().add(cleanServerId);
+            }
         }
         save();
         return list();
+    }
+
+    public record ActionResult(List<String> keptRunning, List<String> failed) {}
+
+    // Serialize membership changes with the last-user check and the Docker operation.
+    public synchronized ActionResult change(String id, String action, List<String> ids, ServerService servers) {
+        var ws = workspaces.get(indexOf(id));
+        if (!("start".equals(action) || "stop".equals(action)) || ids == null || ids.isEmpty()
+                || !ws.serverIds().containsAll(ids))
+            throw new IllegalArgumentException("Check the workspace membership and refresh.");
+        var inventory = servers.list();
+        var kept = new ArrayList<String>();
+        var failed = new ArrayList<String>();
+        boolean start = action.equals("start");
+        // Record demand before starting Docker, including when the service is already running.
+        if (start && ws.releasedIds().removeAll(ids)) save();
+        for (String server : new LinkedHashSet<>(ids)) {
+            var row = inventory.get(server);
+            if (row == null) { failed.add(server); continue; }
+            String state = row.path("state").asText();
+            boolean running = "running".equals(state);
+            boolean stopped = "exited".equals(state) || "created".equals(state);
+            if (!running && !stopped) { failed.add(server); continue; }
+            boolean needed = workspaces.stream().anyMatch(other -> other != ws
+                && other.serverIds().contains(server) && !other.releasedIds().contains(server));
+            try {
+                if (start && stopped) servers.action(server, "start");
+                if (!start && running) {
+                    if (needed) kept.add(server);
+                    else servers.action(server, "stop");
+                }
+                if (!start) ws.releasedIds().add(server);
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                failed.add(server);
+            }
+        }
+        if (!start) save();
+        return new ActionResult(kept, failed);
     }
 
     public synchronized List<String> serverIds(String id) {
@@ -191,6 +243,7 @@ public class WorkspaceService {
     }
 
     private static Workspace copy(Workspace ws) {
-        return new Workspace(ws.id(), ws.name(), ws.description(), ws.color(), List.copyOf(ws.serverIds()));
+        return new Workspace(ws.id(), ws.name(), ws.description(), ws.color(), List.copyOf(ws.serverIds()),
+            Set.copyOf(ws.releasedIds()));
     }
 }

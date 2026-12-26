@@ -61,15 +61,21 @@ export function useWorkspaces() {
     }
   }
 
-  async function assign(serverId, workspaceId) {
+  async function assign(serverId, workspaceId, remove = false) {
+    if (saving) return false
+    if (!workspaceId && workspaces.filter(ws => ws.serverIds.includes(serverId)).length > 1 &&
+        !confirm('Unlink this server from all workspaces? The container will keep its current state.')) return false
+    setSaving(true)
     setError('')
     try {
-      const updated = await assignWorkspace(serverId, workspaceId)
+      const updated = await assignWorkspace(serverId, workspaceId, remove)
       setWorkspaces(Array.isArray(updated) ? updated : [])
       return true
     } catch (e) {
       setError(e.message)
       return false
+    } finally {
+      setSaving(false)
     }
   }
 

@@ -240,6 +240,8 @@ test('workspace API helpers send expected paths, headers and payloads', async (t
   await api.createWorkspace({ name: 'Microbase Project', description: 'Events', color: '#2563eb' })
   await api.updateWorkspace('ws/1', { name: 'Microbase', description: '', color: '#059669' })
   await api.assignWorkspace('kafka-1', 'ws/1')
+  await api.assignWorkspace('kafka-1', 'ws/1', true)
+  await api.changeWorkspace('ws/1', 'stop', ['kafka-1'])
   await api.assignWorkspace('kafka-1', null)
   await api.getWorkspaceKit('ws/1', 'spring-boot-yml')
   await api.deleteWorkspace('ws/1')
@@ -253,6 +255,8 @@ test('workspace API helpers send expected paths, headers and payloads', async (t
     ['/api/workspaces', { name: 'Microbase Project', description: 'Events', color: '#2563eb' }],
     ['/api/workspaces/ws%2F1', { name: 'Microbase', description: '', color: '#059669' }],
     ['/api/workspaces/assign', { serverId: 'kafka-1', workspaceId: 'ws/1' }],
+    ['/api/workspaces/assign', { serverId: 'kafka-1', workspaceId: 'ws/1', remove: true }],
+    ['/api/workspaces/ws%2F1/lifecycle', { action: 'stop', serverIds: ['kafka-1'] }],
     ['/api/workspaces/assign', { serverId: 'kafka-1', workspaceId: null }],
     ['/api/workspaces/ws%2F1/kit', { framework: 'spring-boot-yml' }],
     ['/api/workspaces/ws%2F1/delete', {}],
@@ -268,11 +272,13 @@ test('partitionByWorkspace and summarizeMetrics group servers and aggregate reso
   const workspaces = [
     { id: 'w1', name: 'Microbase Project', description: 'Core', color: '#2563eb', serverIds: ['kafka-1', 'pg-1'] },
     { id: 'w2', name: 'Empty', description: '', color: '#059669', serverIds: [] },
+    { id: 'w3', name: 'Consumer', serverIds: ['kafka-1'] },
   ]
   const { groups, unassigned } = partitionByWorkspace(rows, workspaces)
   assert.deepEqual(groups.map((g) => [g.name, g.rows.map((r) => r.id)]), [
     ['Microbase Project', ['kafka-1', 'pg-1']],
     ['Empty', []],
+    ['Consumer', ['kafka-1']],
   ])
   assert.deepEqual(unassigned.map((r) => r.id), ['redis-1'])
   assert.deepEqual(summarizeMetrics(groups[0].rows, {

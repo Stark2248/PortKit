@@ -3,6 +3,7 @@ package local.portkit.rest;
 import com.fasterxml.jackson.databind.JsonNode;
 import local.portkit.service.ProvisioningService;
 import local.portkit.service.WorkspaceService;
+import local.portkit.service.ServerService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -15,7 +16,10 @@ class WorkspaceController {
     private final WorkspaceService workspaces;
     private final ProvisioningService provisioning;
 
-    WorkspaceController(WorkspaceService workspaces, ProvisioningService provisioning) {
+    private final ServerService servers;
+
+    WorkspaceController(WorkspaceService workspaces, ProvisioningService provisioning, ServerService servers) {
+        this.servers = servers;
         this.workspaces = workspaces;
         this.provisioning = provisioning;
     }
@@ -32,7 +36,12 @@ class WorkspaceController {
 
     @PostMapping("/assign")
     List<WorkspaceService.Workspace> assign(@RequestBody AssignRequest request) {
-        return workspaces.assign(request.serverId(), request.workspaceId());
+        return workspaces.assign(request.serverId(), request.workspaceId(), request.remove());
+    }
+
+    @PostMapping("/{id}/lifecycle")
+    WorkspaceService.ActionResult change(@PathVariable String id, @RequestBody ActionRequest request) {
+        return workspaces.change(id, request.action(), request.serverIds(), servers);
     }
 
     @PostMapping("/{id}")
@@ -51,7 +60,8 @@ class WorkspaceController {
         return workspaces.kit(id, request.framework(), provisioning);
     }
 
-    record AssignRequest(String serverId, String workspaceId) {}
+    record AssignRequest(String serverId, String workspaceId, boolean remove) {}
+    record ActionRequest(String action, List<String> serverIds) {}
     record KitRequest(String framework) {}
 
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})

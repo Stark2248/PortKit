@@ -21,6 +21,9 @@ export default function ProjectGroup({
   const { rows, name, description, color } = group
   const running = rows.filter((row) => row.state === 'running')
   const stopped = rows.filter((row) => isStopped(row.state))
+  const members = [...stopped, ...running]
+  const released = row => group.releasedIds?.includes(row.id)
+  const workspace = group.workspaceId
   const hasManaged = rows.some((row) => row.service !== 'custom')
 
   const handleDragOver = droppable ? (e) => {
@@ -79,20 +82,23 @@ export default function ProjectGroup({
             </button>
           )}
           <button
-            disabled={!!busy || !!offline || !stopped.length}
+            disabled={!!busy || !!offline || (!stopped.length && !running.some(released))}
             title={'Start all in ' + name}
             aria-label={'Start all in ' + name}
-            onClick={() => onAll(stopped, 'start')}
+            onClick={() => onAll(workspace ? members : stopped, 'start', workspace)}
           >
             <Icon name="start" /><span className="btn-label">Start all</span>
           </button>
           <button
             className="stop"
-            disabled={!!busy || !!offline || !running.length}
+            disabled={!!busy || !!offline || (workspace ? members.every(released) : !running.length)}
             title={'Stop all in ' + name}
             aria-label={'Stop all in ' + name}
             onClick={() => {
-              if (confirm('Stop ' + running.length + ' servers in ' + name + '? Connected clients will disconnect.')) onAll(running, 'stop')
+              const message = workspace
+                ? 'Stop visible services in ' + name + '? Services needed by other workspaces will keep running. Other clients may disconnect.'
+                : 'Stop ' + running.length + ' servers in ' + name + '? Connected clients will disconnect.'
+              if (confirm(message)) onAll(workspace ? members : running, 'stop', workspace)
             }}
           >
             <Icon name="stop" /><span className="btn-label">Stop all</span>

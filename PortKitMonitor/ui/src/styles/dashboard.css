@@ -333,6 +333,9 @@ article.dragging {
   padding: 2px 6px;
   max-width: 180px;
 }
+.workspace-select summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.workspace-select label { display: flex; align-items: center; gap: 6px; padding: 5px 0; overflow-wrap: anywhere; }
+.workspace-select input { width: auto; accent-color: var(--accent); }
 .color-swatches {
   display: flex;
   gap: 8px;

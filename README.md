@@ -4,6 +4,8 @@ PortKit starts and manages local Docker services for development. Use the browse
 
 | Goal | Guide |
 | --- | --- |
+| Check feature status and planned work | [Roadmap and handoff](task.md) |
+| Share a service or inspect usage | [Workspace controls](PortKitMonitor/README.md#sharing-services-across-workspaces) and [30-day statistics](PortKitMonitor/README.md#service-usage-statistics) |
 | Build and run from source | [Developer instructions](instruction.md) |
 | Understand the architecture | [Project context](context.md) |
 | Use the dashboard or terminal | [Monitor](PortKitMonitor/README.md) · [CLI](PortKit/README.md) |
