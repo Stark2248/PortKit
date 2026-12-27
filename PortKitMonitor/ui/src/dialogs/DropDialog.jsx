@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import Dialog from '../components/Dialog'
 import Icon from '../components/Icon'
-export default function DropDialog({ row, name, close, onDrop }) {
+export default function DropDialog({ row, name, close, onDrop, workspaces = [] }) {
   const [erase, setErase] = useState(false),
     [typed, setTyped] = useState('')
   const [pending, setPending] = useState(false)
@@ -25,6 +25,7 @@ export default function DropDialog({ row, name, close, onDrop }) {
           <Icon name="close" />
         </button>
       </div>
+      {workspaces.length > 1 && <p role="alert">Dropping this shared server affects all linked workspaces: {workspaces.map(w => w.name).join(', ')}. Uncheck a workspace instead to unlink it.</p>}
       <div className="drop-target">
         <strong>{name}</strong>
         <code>127.0.0.1:{row.port}</code>

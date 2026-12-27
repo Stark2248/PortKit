@@ -1,4 +1,9 @@
 .resource-summary { margin: -10px 0 18px; }
+.usage-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); gap: 10px; }
+.usage-stats div { background: #f7f8fd; border-radius: 12px; padding: 14px; }
+.usage-stats dt { color: var(--muted); font-size: 13px; }
+.usage-stats dd { margin: 6px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.metrics-dialog .setup-switch { flex-wrap: wrap; }
 .resource-total, .resource-strip {
   width: 100%;
   display: flex;

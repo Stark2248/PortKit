@@ -76,6 +76,20 @@ public class ProvisioningService {
         return Templates.kit(requests);
     }
 
+    /** One kit for the managed PortKit servers assigned to a workspace. */
+    public JsonNode workspaceKit(List<String> serverIds,String framework) {
+        var ids=new HashSet<>(serverIds);
+        var requests=new ArrayList<ServerRequest>();
+        for(var row:engine.rows()) {
+            if(!ids.contains(row.path("id").asText())) continue;
+            if("custom".equals(row.path("service").asText())) continue;
+            requests.add(new ServerRequest(ServerService.spec(row),row.path("port").asInt(),framework));
+        }
+        if(requests.isEmpty()) throw new IllegalArgumentException("This workspace has no managed servers to build a connection kit.");
+        requests.forEach(ServiceCatalog::defaultPort);
+        return Templates.kit(requests);
+    }
+
     public JsonNode create(ServerRequest request,UUID id) {
         validate(request);
         return provisioning(id,rows->{

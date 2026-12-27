@@ -5,6 +5,7 @@ import {
   listServers,
   refreshServers,
   changeServer,
+  changeWorkspace,
   dropServer,
   setAutoStop,
 } from '../api/monitor.js'
@@ -86,10 +87,25 @@ export function useServers() {
   }
 
   // One at a time: databases start faster without competing for the same disk and CPU.
-  async function performAll(rows, action) {
+  async function performAll(rows, action, workspaceId, reloadWorkspaces) {
     setNotice('')
     setError('')
     setBusy('project')
+    if (workspaceId) {
+      try {
+        const result = await changeWorkspace(workspaceId, action, rows.map(row => row.id))
+        const names = ids => rows.filter(r => ids.includes(r.id)).map(r => r.service + ' :' + r.port).join(', ')
+        if (result.keptRunning.length)
+          setNotice('Kept running for other workspaces: ' + names(result.keptRunning))
+        if (result.failed.length) setError('Could not ' + action + ' ' + names(result.failed) + '. Check server status and logs.')
+      } catch (e) {
+        setError(e.message)
+      } finally {
+        await Promise.all([load(true), reloadWorkspaces()])
+        setBusy('')
+      }
+      return
+    }
     const failed = []
     for (const row of rows) {
       try {

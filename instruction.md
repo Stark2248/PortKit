@@ -2,6 +2,13 @@
 
 Use this guide to change, test, and package PortKit. Read [context.md](context.md) for the architecture, feature boundaries, and data model. The [illustrated walkthrough](README.md) follows a PostgreSQL request through the code.
 
+## Documentation map
+
+- Read [task.md](task.md) for implemented features, remaining checks and the proposed roadmap. Confirm the current branch before assuming a feature has shipped.
+- Consult [architecture and storage](docs/ARCHITECTURE.md), [API contracts](docs/API_CONTRACTS.md) and [technical decisions](docs/DECISIONS.md) when changing behavior.
+- Check the [tech stack](docs/TECH_STACK.md) and [coding standards](docs/CODING_STANDARDS.md) for dependencies, safety and testing. [IMPROVEMENTS.md](docs/IMPROVEMENTS.md) records an older review.
+- Update the roadmap and relevant guides with each feature. Distinguish verified behavior from proposals.
+
 ## Start a session in OpenCode
 
 Open the repository root, the directory containing this file and both Java projects. The tracked [AGENTS.md](AGENTS.md) points OpenCode to these guides. See [OpenCode project instructions](https://opencode.ai/docs/instructions/).
@@ -67,6 +74,12 @@ Use Ctrl+C in the foreground terminal to stop the development monitor. On macOS 
 4. Preserve existing project manifests, service IDs, Docker labels, and volume names. Check compatibility with stopped servers and prior installations when changing discovery or storage.
 5. Add tests for the successful flow and its failure cases. Update the relevant README and [context.md](context.md) when behavior changes.
 
+### Workspaces and resource management
+
+Use `WorkspaceService.change` for workspace lifecycle operations. Check other workspace memberships before stopping shared containers. Test both stop orders, a Monitor restart and reclaiming an already running broker. Server-level controls and idle timers still act on the whole container.
+
+Use `ResourceMonitor` for live graphs and `UsageStore` for persisted summaries. Verify rolling windows, sampling gaps and container isolation. The [roadmap](task.md#resource-management-roadmap) covers intelligent idle shutdown, memory reclamation, wake-up and pre-warming. The existing memory budget only alerts.
+
 ### Add a managed service
 
 - Register the service ID, display name, and internal port in [ServiceCatalog.java](PortKitMonitor/src/main/java/local/portkit/service/ServiceCatalog.java).
@@ -96,6 +109,12 @@ Live Docker tests are opt-in. Inspect the chosen test first. They can download i
 
 ```powershell
 mvn.cmd -f PortKitMonitor/pom.xml "-Dcustom.docker.test=true" "-Dtest=CustomImageTest" test
+```
+
+For the [live Kafka test](PortKitMonitor/README.md#sharing-services-across-workspaces), use Docker with a disposable broker. On macOS and Linux use `mvn`.
+
+```powershell
+mvn.cmd -f PortKitMonitor/pom.xml "-Dshared.kafka.docker.test=true" "-Dtest=SharedKafkaDockerTest" test
 ```
 
 Other switches include `search.docker.test`, `services.docker.test`, `metrics.docker.test`, `logs.docker.test`, and `port.docker.test`. Check [the test sources](PortKitMonitor/src/test/java/local/portkit/service) for prerequisites. Run `./PortKit/test.ps1 -DropOnly` after building the CLI for an offline confirmation check. For changes to snapshots, restore, export or import, review [the live database test](PortKit/test-live.sh) and run it on a disposable Linux test setup as described in CI. It replaces test data and removes test volumes.
@@ -136,14 +155,14 @@ Get-ChildItem installers/dist/PortKit-*.portkit | ForEach-Object {
 
 ### 4. Build and sign
 
-If the highest version is 1.2.18, the next patch is 1.2.19. Replace the version and notes as needed. The script builds the CLI, tests and builds the dashboard, runs Maven tests, packages the monitor and signs the update. It refuses to overwrite an existing release. Add `-Offline` only when Maven dependencies are cached.
+If the highest version is 1.2.19, the next patch is 1.2.20. Replace the version and notes as needed. The script builds the CLI, tests and builds the dashboard, runs Maven tests, packages the monitor and signs the update. It refuses to overwrite an existing release. Add `-Offline` only when Maven dependencies are cached.
 
 ```powershell
-pwsh -File ./installers/release.ps1 -Version 1.2.19 -Notes "Replace this with the changes users will see."
+pwsh -File ./installers/release.ps1 -Version 1.2.20 -Notes "Replace this with the changes users will see."
 ```
 
 ### 5. Test and distribute
 
-Building leaves installed copies unchanged. In a disposable installed Monitor, open **Updates → Update from file**, select `installers/dist/PortKit-1.2.19.portkit` for this example, review the version and notes, then choose **Install and restart**. Verify the dashboard version, `portkit --version`, the change you made and retained project data. For rollback testing, adapt the fixed versions in a copy of [test-update.sh](installers/test-update.sh).
+Building leaves installed copies unchanged. In a disposable installed Monitor, open **Updates → Update from file**, select `installers/dist/PortKit-1.2.20.portkit` for this example, review the version and notes, then choose **Install and restart**. Verify the dashboard version, `portkit --version`, the change you made and retained project data. For rollback testing, adapt the fixed versions in a copy of [test-update.sh](installers/test-update.sh).
 
 Share the tested file directly or copy it with its original name to the configured update folder for **Check for updates**. The optional `-PublishTo` flag copies the file during the build, before manual testing. See the [release guide](installers/README.md) for distribution details.

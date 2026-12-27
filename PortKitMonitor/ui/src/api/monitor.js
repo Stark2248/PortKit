@@ -3,6 +3,7 @@ import { request } from './http.js'
 export const getCatalog = () => request('catalog')
 export const resources = () => request('resources')
 export const historyFor = (id, minutes) => request('resources/' + encodeURIComponent(id) + '/history?minutes=' + minutes)
+export const usageFor = (id, minutes) => request('resources/' + encodeURIComponent(id) + '/usage?minutes=' + minutes)
 export const saveAlerts = (id, settings) => request('resources/' + encodeURIComponent(id) + '/alerts', settings)
 export const searchImages = (query, officialOnly) => request('images/search', { query, officialOnly })
 export const checkUpdates = () => request('updates')
@@ -67,6 +68,15 @@ export const recreateVolume = (name) => request('volumes/' + encodeURIComponent(
 export const deleteVolume = (name, typedName) =>
   request('volumes/' + encodeURIComponent(name) + '/delete', { confirmed: true, typedName })
 export const getProjectKit = (dir, framework) => request('kit/project', { dir, framework })
+export const listWorkspaces = () => request('workspaces')
+export const createWorkspace = (workspace) => request('workspaces', workspace)
+export const updateWorkspace = (id, workspace) => request('workspaces/' + encodeURIComponent(id), workspace)
+export const deleteWorkspace = (id) => request('workspaces/' + encodeURIComponent(id) + '/delete', {})
+export const assignWorkspace = (serverId, workspaceId, remove = false) =>
+  request('workspaces/assign', { serverId, workspaceId: workspaceId || null, ...(remove && { remove }) })
+export const changeWorkspace = (id, action, serverIds) =>
+  request('workspaces/' + encodeURIComponent(id) + '/lifecycle', { action, serverIds })
+export const getWorkspaceKit = (id, framework) => request('workspaces/' + encodeURIComponent(id) + '/kit', { framework })
 export const openClient = (id, client) =>
   request(serverPath(id) + '/open/' + encodeURIComponent(client), {})
 export const pgAdminProfile = (id) => request(serverPath(id) + '/pgadmin-profile', {})

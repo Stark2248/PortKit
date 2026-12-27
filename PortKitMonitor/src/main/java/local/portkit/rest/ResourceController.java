@@ -19,6 +19,11 @@ class ResourceController {
         return monitor.history(id,minutes);
     }
 
+    @GetMapping("/{id}/usage")
+    ServiceUsage usage(@PathVariable String id,@RequestParam int minutes) {
+        return monitor.usage(id,minutes);
+    }
+
     @PostMapping("/{id}/alerts")
     ResourceMonitor.Overview configure(@PathVariable String id,@RequestBody ResourceAlerts.Settings config) {
         return monitor.configure(id,config);

@@ -101,7 +101,20 @@ All endpoints produce `text/plain`. Responses from `/{action}` may include `X-Po
 | --- | --- | --- | --- |
 | `GET` | `/api/resources` | — | `ResourceMonitor.Overview` |
 | `GET` | `/api/resources/{id}/history` | `?minutes=<int>` | `List<ResourceMonitor.Point>` (`id` can be `all`) |
+| `GET` | `/api/resources/{id}/usage` | `?minutes=<int>` (5, 15, 60, 1440, 10080 or 43200) | Persisted `ServiceUsage` for one Docker container ID with observed and running milliseconds, starts, last running timestamp and resource summaries |
 | `POST` | `/api/resources/{id}/alerts` | `ResourceAlerts.Settings` | Updated `ResourceMonitor.Overview` |
+
+## Project Workspaces
+
+| Method | Path | Body / Params | Response |
+| --- | --- | --- | --- |
+| `GET` | `/api/workspaces` | — | `List<WorkspaceService.Workspace>` |
+| `POST` | `/api/workspaces` | `{ name, description?, color? }` | Created `Workspace` |
+| `POST` | `/api/workspaces/{id}` | `{ name, description?, color? }` | Updated `Workspace` |
+| `POST` | `/api/workspaces/{id}/delete` | `{}` | `{ deleted: true }` (other links and Docker data are kept) |
+| `POST` | `/api/workspaces/assign` | `{ serverId, workspaceId, remove? }` | Updated workspaces. Adds a link by default. Use `remove: true` to unlink one workspace or a null workspace ID to unlink all. |
+| `POST` | `/api/workspaces/{id}/lifecycle` | `{ action, serverIds }` | `{ keptRunning, failed }` lists server IDs. Start reclaims members, stop adds them to `releasedIds` and respects other workspaces. |
+| `POST` | `/api/workspaces/{id}/kit` | `{ framework }` | Combined connection kit JSON for managed servers in workspace |
 
 ## Service Helpers (Clients, Kafka UI, LocalStack)
 

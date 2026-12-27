@@ -44,6 +44,46 @@ export function groupServers(rows) {
   return [...groups.values()]
 }
 
+export function workspaceFor(workspaces, serverId) {
+  return (workspaces || []).find((ws) => (ws.serverIds || []).includes(serverId)) || null
+}
+
+export function summarizeMetrics(rows, current) {
+  if (!current || !rows.length) return null
+  let cpu = 0, memory = 0, disk = 0, hasCpu = false, hasMemory = false, hasDisk = false
+  for (const row of rows) {
+    const point = current[row.id]
+    if (!point) continue
+    if (point.cpu != null) { cpu += point.cpu; hasCpu = true }
+    if (point.memory != null) { memory += point.memory; hasMemory = true }
+    if (point.disk != null) { disk += point.disk; hasDisk = true }
+  }
+  if (!hasCpu && !hasMemory && !hasDisk) return null
+  return {
+    cpu: hasCpu ? cpu : null,
+    memory: hasMemory ? memory : null,
+    disk: hasDisk ? disk : null,
+  }
+}
+
+export function partitionByWorkspace(rows, workspaces) {
+  const assigned = new Set()
+  const groups = (workspaces || []).map((ws) => {
+    const idSet = new Set(ws.serverIds || [])
+    const matched = rows.filter((row) => idSet.has(row.id))
+    for (const row of matched) assigned.add(row.id)
+    return {
+      workspaceId: ws.id,
+      name: ws.name,
+      description: ws.description || '',
+      color: ws.color || '#6355d8',
+      rows: matched,
+    }
+  })
+  const unassigned = rows.filter((row) => !assigned.has(row.id))
+  return { groups, unassigned }
+}
+
 // One "NAME=value" per line. Everything after the first "=" belongs to the value.
 export function parseVariables(text) {
   const result = {}

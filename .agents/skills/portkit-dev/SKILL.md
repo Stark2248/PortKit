@@ -15,7 +15,7 @@ used by **Codex**, **OpenCode**, **Antigravity**, and **Claude Code** (via
 `.claude/skills/portkit-dev/SKILL.md`).
 
 For full background, consult [instruction.md](../../../instruction.md) and
-[context.md](../../../context.md) at the repository root. Focused reference docs:
+[context.md](../../../context.md) at the repository root. Use [task.md](../../../task.md) for roadmap status and outstanding checks. Focused reference docs:
 - [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md) — system design, flows, storage layout, security
 - [docs/API_CONTRACTS.md](../../../docs/API_CONTRACTS.md) — REST endpoints, headers, records, streaming
 - [docs/TECH_STACK.md](../../../docs/TECH_STACK.md) — verified versions and runtime defaults
@@ -85,7 +85,7 @@ Opt-in live Docker tests (inspect first; may pull images and manage test contain
 mvn.cmd -f PortKitMonitor/pom.xml "-Dcustom.docker.test=true" "-Dtest=CustomImageTest" test
 ```
 
-Other flags: `search.docker.test`, `services.docker.test`, `metrics.docker.test`, `logs.docker.test`, `port.docker.test`.
+For the [shared Kafka test](../../../PortKitMonitor/README.md#sharing-services-across-workspaces), use `-Dshared.kafka.docker.test=true` with `-Dtest=SharedKafkaDockerTest`. Other flags: `search.docker.test`, `services.docker.test`, `metrics.docker.test`, `logs.docker.test`, `port.docker.test`.
 
 ### Windows Notes
 

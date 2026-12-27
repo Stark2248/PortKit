@@ -18,7 +18,8 @@ Short architectural decision log capturing key choices reflected in the current 
 
 - **Decision**: Store small monitor metadata in JSON files (`portkit.json`, `portkit-autostop.json`, `portkit-volumes.json`, `portkit-console-ports.json`, `resource-alerts.json`) and delegate all service data to Docker named volumes.
 - **Why**: Zero schema migration burden, easy inspection/backup, and small runtime footprint.
-- **Trade-off**: Metrics history is kept in memory (up to 24 hours) rather than persisted in a time-series database.
+- Live graphs keep 24 hours in memory. Daily binary files preserve 30 days of usage summaries across restarts without a database dependency. Container recreation starts new history.
+- Workspace links and released IDs persist in `portkit-workspaces.json`. Explicit workspace actions determine demand because direct client connections do not identify their workspace.
 
 ## 4. Compose JSON via Stdin + Separate Subprocess Arguments
 

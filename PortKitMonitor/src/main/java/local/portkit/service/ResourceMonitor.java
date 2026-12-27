@@ -12,12 +12,13 @@ import java.util.concurrent.*;
 
 @Service
 public class ResourceMonitor {
-    public record Point(long time,Double cpu,Double memory,Double disk,long diskTime) {}
+    public record Point(long time,Double cpu,Double memory,Double disk,long diskTime,boolean running) {}
     public record Overview(Map<String,Point> current,Map<String,ResourceAlerts.Settings> settings,
         List<ResourceAlerts.Event> active,List<ResourceAlerts.Event> events,String error) {}
     private final ServerService servers;
     private final DockerMetrics docker;
     private final ResourceAlerts alerts;
+    private final UsageStore usageStore;
     private final Map<String,Deque<Point>> history=new HashMap<>();
     private final Map<String,Point> current=new HashMap<>();
     private final ScheduledExecutorService workers=Executors.newScheduledThreadPool(2,
@@ -29,10 +30,12 @@ public class ResourceMonitor {
     private String error;
 
     @Autowired ResourceMonitor(ServerService servers,DockerMetrics docker,ObjectMapper json) {
-        this(servers,docker,new ResourceAlerts(json,Path.of("resource-alerts.json")));
+        this(servers,docker,new ResourceAlerts(json,Path.of("resource-alerts.json")),
+            new UsageStore(Path.of(System.getProperty("portkit.data","."),"usage-history")));
     }
 
-    ResourceMonitor(ServerService servers,DockerMetrics docker,ResourceAlerts alerts) {
+    ResourceMonitor(ServerService servers,DockerMetrics docker,ResourceAlerts alerts,UsageStore usageStore) {
+        this.usageStore=usageStore;
         this.servers=servers;
         this.docker=docker;
         this.alerts=alerts;
@@ -94,9 +97,9 @@ public class ResourceMonitor {
             all.addAll(ids);
             running.addAll(live);
             String label=row.path("image").asText(row.path("service").asText())+" · "+row.path("port").asText();
-            record(entry.getKey(),label,ids,live,stats,disk,now);
+            record(entry.getKey(),label,ids,live,stats,disk,now,"running".equals(row.path("state").asText()));
         }
-        record("all","All servers",all,running,stats,disk,now);
+        record("all","All servers",all,running,stats,disk,now,!running.isEmpty());
         history.keySet().retainAll(current.keySet());
         for(String id:List.copyOf(alerts.settings.keySet())) {
             if(!current.containsKey(id)) alerts.forget(id,now);
@@ -104,10 +107,16 @@ public class ResourceMonitor {
         error=stats.keySet().containsAll(running)?null:"Some readings are missing. Combined CPU and memory are paused.";
         String issue=alerts.save();
         if(issue!=null) error=issue;
+        if(!usageStore.append(current,now))
+            error=(error==null?"":error+" ")+"Cannot maintain local usage history. Check disk space and permissions.";
+    }
+
+    public ServiceUsage usage(String id,int minutes) {
+        return usageStore.read(id,minutes,System.currentTimeMillis());
     }
 
     private void record(String id,String label,Set<String> ids,Set<String> live,Map<String,DockerMetrics.Usage> stats,
-                        DockerMetrics.Storage storage,long now) {
+                        DockerMetrics.Storage storage,long now,boolean running) {
         boolean complete=stats.keySet().containsAll(live);
         double cpu=0,mem=0;
         if(complete) for(String member:live) {
@@ -117,7 +126,7 @@ public class ResourceMonitor {
         }
         boolean report=complete && (!live.isEmpty() || id.equals("all"));
         Double disk=storage!=null && now-storage.time()<380000 ? storage.total(ids) : null;
-        var point=new Point(now,report?cpu:null,report?mem:null,disk,disk==null?0:storage.time());
+        var point=new Point(now,report?cpu:null,report?mem:null,disk,disk==null?0:storage.time(),running);
         current.put(id,point);
         var series=history.computeIfAbsent(id,k->new ArrayDeque<>());
         var last=series.peekLast();
